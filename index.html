@@ -29,9 +29,20 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;pad
 .flechas button{background:var(--panel);font-size:30px;padding:0}
 .flechas button.pulsado{background:var(--acc);color:#1a1205}
 .flechas .stop{background:#3a1f1d;font-size:16px;font-weight:700}
-.vel{display:flex;align-items:center;gap:10px;width:100%;max-width:320px}
-.vel input{flex:1;height:36px;accent-color:var(--acc)}
-.vel b{width:3.2em;text-align:right}
+.vel{display:flex;flex-direction:column;gap:6px;width:100%;max-width:340px;background:var(--panel);border-radius:16px;padding:10px 14px}
+.vel .fila{display:flex;align-items:center;gap:10px}
+.vel input{flex:1;height:44px;accent-color:var(--acc)}
+.vel b{font-size:22px;min-width:3.2em;text-align:right}
+.vel .rap{display:flex;gap:6px}
+.vel .rap button{flex:1;background:#2f363d;padding:6px;min-height:40px;font-size:14px}
+.vel .rap button.sel{background:var(--acc);color:#1a1205}
+.sonidos{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:4px 14px 10px}
+.sonidos button{background:var(--panel)}
+#mute.off{opacity:.55}
+#sensor{display:none;margin:0 14px 6px;padding:10px 14px;border-radius:14px;background:var(--panel);font-size:15px}
+#sensor.cerca{background:var(--bad);color:#fff;font-weight:700}
+#dist{display:inline-block;width:120px;height:10px;border-radius:6px;background:#39424a;vertical-align:middle;margin-left:8px;overflow:hidden}
+#distb{height:100%;width:100%;background:var(--ok)}
 .lbl{color:var(--dim);font-size:14px}
 details{padding:0 14px 14px;color:var(--dim)}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
@@ -49,6 +60,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 </header>
 <div id="estado">Apaga la app de LEGO, enciende el bloque blanco (botón verde) y pulsa «Conectar con Max».</div>
 <div id="aviso"></div>
+<div id="sensor">Sensor de distancia: <span id="distt">—</span><span id="dist"><span id="distb"></span></span></div>
 <main>
   <section class="zona">
     <div id="joy" aria-label="Joystick: arrastra la bola"><div id="bola"></div></div>
@@ -60,21 +72,34 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
       <button type="button" data-d="izq" aria-label="Izquierda">◀</button><button type="button" class="stop" id="stop">PARAR</button><button type="button" data-d="der" aria-label="Derecha">▶</button>
       <span></span><button type="button" data-d="atras" aria-label="Atrás">▼</button><span></span>
     </div>
-    <div class="vel"><span class="lbl">Velocidad</span><input id="vel" type="range" min="20" max="100" step="5" value="60"><b id="velv">60</b></div>
+    <div class="vel">
+      <div class="fila"><span class="lbl">Velocidad</span><input id="vel" type="range" min="20" max="100" step="5" value="60" aria-label="Velocidad"><b id="velv">60%</b></div>
+      <div class="rap"><button type="button" data-v="30">🐢 Lenta</button><button type="button" data-v="60">Normal</button><button type="button" data-v="100">🚀 Rápida</button></div>
+    </div>
   </section>
 </main>
+<div class="sonidos">
+  <button type="button" data-s="hola">👋 Hola</button>
+  <button type="button" data-s="bip">🤖 Bip-bup</button>
+  <button type="button" data-s="contento">😄 Contento</button>
+  <button type="button" data-s="triste">😢 Triste</button>
+  <button type="button" data-s="sirena">🚨 Sirena</button>
+  <button type="button" id="mute">🔊 Sonido sí</button>
+</div>
 <details>
   <summary>Ajustes (si va al revés)</summary>
   <label><input type="checkbox" id="invIzq"> Invertir oruga izquierda</label>
   <label><input type="checkbox" id="invDer"> Invertir oruga derecha</label>
   <label><input type="checkbox" id="cambiar"> Cambiar izquierda por derecha</label>
+  <label><input type="checkbox" id="frenoAuto" checked> Frenar solo ante obstáculos (sensor de distancia)</label>
+  <label>Distancia de frenado <input type="range" id="umbral" min="1" max="8" value="3" style="width:140px;height:24px"> <b id="umbralv">3</b></label>
 </details>
 <script>
 {
 // --- Protocolo LEGO (LWP3) ---
 const SERVICIO = '00001623-1212-efde-1623-785feabcd123';
 const CARACT   = '00001624-1212-efde-1623-785feabcd123';
-const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17;
+const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17, TIPO_SENSOR = 0x25;
 
 const $ = id => document.getElementById(id);
 const estado = (t, err) => { $('estado').textContent = t; $('estado').className = err ? 'err' : ''; };
@@ -83,12 +108,53 @@ let car = null, disp = null;
 let puertos = { A: 0x00, B: 0x01, luz: 0x32 };
 let motoresVistos = [];
 let ocupado = false, pendiente = null, ultimo = '';
+let puertoSensor = null, distancia = null, obstaculo = false;
 
 // ajustes guardados
-const aj = ['invIzq', 'invDer', 'cambiar'];
-try { aj.forEach(k => { $(k).checked = localStorage.getItem('max_' + k) === '1'; }); } catch (e) {}
-aj.forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('max_' + k, $(k).checked ? '1' : '0'); } catch (e) {} enviarActual(true); }));
-$('vel').addEventListener('input', () => { $('velv').textContent = $('vel').value; enviarActual(true); });
+const aj = ['invIzq', 'invDer', 'cambiar', 'frenoAuto'];
+try { aj.forEach(k => { const g = localStorage.getItem('max_' + k); if (g !== null) $(k).checked = g === '1'; }); const u = localStorage.getItem('max_umbral'); if (u) $('umbral').value = u; } catch (e) {}
+$('umbralv').textContent = $('umbral').value;
+$('umbral').addEventListener('input', () => { $('umbralv').textContent = $('umbral').value; try { localStorage.setItem('max_umbral', $('umbral').value); } catch (e) {} revisarObstaculo(); });
+aj.forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('max_' + k, $(k).checked ? '1' : '0'); } catch (e) {} if (k === 'frenoAuto') revisarObstaculo(); enviarActual(true); }));
+const ponVel = v => {
+  $('vel').value = v; $('velv').textContent = v + '%';
+  document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('sel', +b.dataset.v === +v));
+  try { localStorage.setItem('max_vel', v); } catch (e) {}
+  enviarActual(true);
+};
+$('vel').addEventListener('input', () => ponVel($('vel').value));
+document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { ponVel(b.dataset.v); sonar(b.dataset.v > 80 ? 'turbo' : 'bip'); }));
+
+// --- Sonidos de robot (se generan en el móvil, sin archivos) ---
+let ac = null, mudo = false;
+try { mudo = localStorage.getItem('max_mudo') === '1'; } catch (e) {}
+const pintaMute = () => { $('mute').textContent = mudo ? '🔇 Sonido no' : '🔊 Sonido sí'; $('mute').classList.toggle('off', mudo); };
+pintaMute();
+const tono = (f, ini, dur, tipo = 'square', vol = 0.15, f2) => {
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + ini;
+  o.type = tipo; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+};
+const SONIDOS = {
+  hola: () => { tono(520, 0, .12); tono(780, .13, .12); tono(1040, .26, .22, 'triangle'); },
+  bip: () => { tono(900, 0, .08); tono(600, .1, .08); tono(1200, .2, .1); },
+  contento: () => { [660, 880, 990, 1320].forEach((f, i) => tono(f, i * .09, .12, 'triangle', .18)); },
+  triste: () => { tono(500, 0, .35, 'sawtooth', .1, 250); tono(380, .38, .5, 'sawtooth', .1, 160); },
+  sirena: () => { for (let i = 0; i < 3; i++) { tono(600, i * .5, .25, 'sawtooth', .1, 1100); tono(1100, i * .5 + .25, .25, 'sawtooth', .1, 600); } },
+  conectado: () => { tono(400, 0, .1); tono(600, .1, .1); tono(900, .2, .1); tono(1300, .3, .25, 'triangle'); },
+  desconectado: () => { tono(900, 0, .15, 'triangle', .15, 300); },
+  obstaculo: () => { tono(1500, 0, .07); tono(1500, .1, .07); tono(1500, .2, .07); },
+  turbo: () => { tono(200, 0, .5, 'sawtooth', .12, 1600); }
+};
+const sonar = n => {
+  if (mudo || !SONIDOS[n]) return;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); SONIDOS[n](); } catch (e) {}
+};
+document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => sonar(b.dataset.s)));
+$('mute').addEventListener('click', () => { mudo = !mudo; try { localStorage.setItem('max_mudo', mudo ? '1' : '0'); } catch (e) {} pintaMute(); sonar('bip'); });
 
 if (!navigator.bluetooth) {
   $('aviso').style.display = 'block';
@@ -131,12 +197,45 @@ const alNotificar = ev => {
       puertos.A = motoresVistos[0]; if (motoresVistos[1] !== undefined) puertos.B = motoresVistos[1];
     }
     if (tipo === TIPO_LUZ) { puertos.luz = puerto; luz(6); }
+    if (tipo === TIPO_SENSOR) activarSensor(puerto);
+  }
+  if (v[2] === 0x04 && v[4] === 0x00 && v[3] === puertoSensor) {   // sensor desenchufado
+    puertoSensor = null; distancia = null; $('sensor').style.display = 'none'; revisarObstaculo();
+  }
+  if (v[2] === 0x45 && v[3] === puertoSensor && v.length >= 5) {   // nueva distancia (0 = pegado, 10 = lejos)
+    distancia = v[4];
+    pintaSensor(); revisarObstaculo();
   }
   if (v[2] === 0x01 && v[3] === 0x06 && v[4] === 0x06) $('bat').textContent = 'Pilas: ' + v[5] + '%';
 };
 
+const activarSensor = async puerto => {
+  puertoSensor = puerto;
+  $('sensor').style.display = 'block';
+  try { await escribir([0x41, puerto, 0x01, 0x01, 0x00, 0x00, 0x00, 0x01]); } catch (e) {}   // modo distancia, avisar en cada cambio
+};
+const pintaSensor = () => {
+  if (distancia === null) { $('distt').textContent = '—'; return; }
+  const d = Math.min(distancia, 10);
+  $('distt').textContent = d >= 10 ? 'nada delante' : (obstaculo ? '¡OBSTÁCULO!' : 'algo a ' + d + ' de 10');
+  $('distb').style.width = (d * 10) + '%';
+  $('distb').style.background = d <= +$('umbral').value ? 'var(--bad)' : d <= 6 ? 'var(--acc)' : 'var(--ok)';
+};
+const revisarObstaculo = () => {
+  const antes = obstaculo;
+  obstaculo = $('frenoAuto').checked && distancia !== null && distancia <= +$('umbral').value;
+  $('sensor').classList.toggle('cerca', obstaculo);
+  pintaSensor();
+  if (obstaculo !== antes) {
+    if (obstaculo) { sonar('obstaculo'); luz(9); } else luz(6);
+    enviarActual(true);
+  }
+};
+
 const desconectado = () => {
-  car = null; motoresVistos = [];
+  car = null; motoresVistos = []; puertoSensor = null; distancia = null; obstaculo = false;
+  $('sensor').style.display = 'none'; $('sensor').classList.remove('cerca');
+  sonar('desconectado');
   $('conectar').textContent = 'Conectar con Max'; $('conectar').classList.remove('on');
   $('bat').textContent = '';
   estado('Max se ha desconectado. Pulsa el botón verde del bloque y vuelve a conectar.', true);
@@ -145,6 +244,7 @@ const desconectado = () => {
 $('conectar').addEventListener('click', async () => {
   if (car && disp) { await mandar(0, 0); disp.gatt.disconnect(); return; }
   try {
+    sonar('bip');
     estado('Buscando a Max… elige «LEGO Move Hub» en la lista.');
     disp = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICIO] }], optionalServices: [SERVICIO] });
     disp.addEventListener('gattserverdisconnected', desconectado);
@@ -157,6 +257,7 @@ $('conectar').addEventListener('click', async () => {
     await escribir([0x01, 0x06, 0x05]);            // y avisar si cambia
     $('conectar').textContent = 'Desconectar'; $('conectar').classList.add('on');
     estado('¡Conectado! Arrastra la bola o usa las flechas.');
+    sonar('conectado');
     setTimeout(() => luz(6), 600);                 // luz verde
   } catch (e) {
     car = null;
@@ -173,6 +274,7 @@ const lim = n => Math.max(-100, Math.min(100, Math.round(n)));
 const calcular = () => {
   let x = joyX, y = joyY;
   if (flecha) ({ x, y } = { delante: { x: 0, y: 1 }, atras: { x: 0, y: -1 }, izq: { x: -0.7, y: 0 }, der: { x: 0.7, y: 0 } }[flecha]);
+  if (obstaculo && y > 0) y = 0;          // con obstáculo delante no avanza, pero puede girar y retroceder
   const v = +$('vel').value;
   let izq = lim((y + x) * v), der = lim((y - x) * v);
   if (Math.abs(izq) < 8) izq = 0;
@@ -228,6 +330,8 @@ $('stop').addEventListener('click', () => { flecha = null; joyX = joyY = 0; bola
 const teclas = { ArrowUp: 'delante', ArrowDown: 'atras', ArrowLeft: 'izq', ArrowRight: 'der' };
 addEventListener('keydown', e => { if (teclas[e.key] && !e.repeat) { flecha = teclas[e.key]; enviarActual(true); } });
 addEventListener('keyup', e => { if (teclas[e.key] === flecha) { flecha = null; enviarActual(true); } });
+
+try { const v0 = localStorage.getItem('max_vel'); ponVel(v0 || 60); } catch (e) { ponVel(60); }
 
 // Si se oculta la página, parar
 document.addEventListener('visibilitychange', () => { if (document.hidden && car) { flecha = null; joyX = joyY = 0; mandar(0, 0); } });
