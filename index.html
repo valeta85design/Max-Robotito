@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Mando de Max</title>
+<meta name="theme-color" content="#16191c">
+<style>
+:root{--bg:#16191c;--panel:#22272c;--ink:#f2f4f5;--dim:#9aa4ad;--acc:#ff8a1f;--ok:#2fbf71;--bad:#e8251a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+#joy,.flechas{touch-action:none}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}
+h1{font-size:22px;margin:0;flex:1}
+button{font:inherit;color:inherit;border:0;border-radius:14px;padding:12px 18px;min-height:48px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#conectar{background:var(--acc);color:#1a1205;font-weight:700}
+#conectar.on{background:var(--ok);color:#06210f}
+#estado{color:var(--dim);font-size:14px;padding:0 14px}
+#estado.err{color:#ff6b61}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:8px 14px;align-items:center}
+@media(orientation:portrait){main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;height:auto}}
+.zona{display:flex;flex-direction:column;align-items:center;gap:10px}
+#joy{width:min(58vmin,320px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#2c333a 0 60%,#1f2428 61%);position:relative;border:3px solid #39424a}
+#bola{width:38%;aspect-ratio:1;border-radius:50%;background:var(--acc);position:absolute;left:31%;top:31%;box-shadow:0 6px 18px #0008;transition:transform .12s}
+#joy.activo #bola{transition:none}
+.flechas{display:grid;grid-template-columns:repeat(3,min(19vmin,84px));grid-template-rows:repeat(3,min(19vmin,84px));gap:8px}
+.flechas button{background:var(--panel);font-size:30px;padding:0}
+.flechas button.pulsado{background:var(--acc);color:#1a1205}
+.flechas .stop{background:#3a1f1d;font-size:16px;font-weight:700}
+.vel{display:flex;align-items:center;gap:10px;width:100%;max-width:320px}
+.vel input{flex:1;height:36px;accent-color:var(--acc)}
+.vel b{width:3.2em;text-align:right}
+.lbl{color:var(--dim);font-size:14px}
+details{padding:0 14px 14px;color:var(--dim)}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+details label{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--ink)}
+details input{width:24px;height:24px;accent-color:var(--acc)}
+#aviso{display:none;margin:10px 14px;padding:14px;border-radius:14px;background:#3a1f1d;color:#ffd9d6}
+#bat{font-size:14px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mando de Max</h1>
+  <span id="bat"></span>
+  <button id="conectar" type="button">Conectar con Max</button>
+</header>
+<div id="estado">Apaga la app de LEGO, enciende el bloque blanco (botón verde) y pulsa «Conectar con Max».</div>
+<div id="aviso"></div>
+<main>
+  <section class="zona">
+    <div id="joy" aria-label="Joystick: arrastra la bola"><div id="bola"></div></div>
+    <span class="lbl">Arrastra la bola naranja</span>
+  </section>
+  <section class="zona">
+    <div class="flechas">
+      <span></span><button type="button" data-d="delante" aria-label="Delante">▲</button><span></span>
+      <button type="button" data-d="izq" aria-label="Izquierda">◀</button><button type="button" class="stop" id="stop">PARAR</button><button type="button" data-d="der" aria-label="Derecha">▶</button>
+      <span></span><button type="button" data-d="atras" aria-label="Atrás">▼</button><span></span>
+    </div>
+    <div class="vel"><span class="lbl">Velocidad</span><input id="vel" type="range" min="20" max="100" step="5" value="60"><b id="velv">60</b></div>
+  </section>
+</main>
+<details>
+  <summary>Ajustes (si va al revés)</summary>
+  <label><input type="checkbox" id="invIzq"> Invertir oruga izquierda</label>
+  <label><input type="checkbox" id="invDer"> Invertir oruga derecha</label>
+  <label><input type="checkbox" id="cambiar"> Cambiar izquierda por derecha</label>
+</details>
+<script>
+{
+// --- Protocolo LEGO (LWP3) ---
+const SERVICIO = '00001623-1212-efde-1623-785feabcd123';
+const CARACT   = '00001624-1212-efde-1623-785feabcd123';
+const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17;
+
+const $ = id => document.getElementById(id);
+const estado = (t, err) => { $('estado').textContent = t; $('estado').className = err ? 'err' : ''; };
+
+let car = null, disp = null;
+let puertos = { A: 0x00, B: 0x01, luz: 0x32 };
+let motoresVistos = [];
+let ocupado = false, pendiente = null, ultimo = '';
+
+// ajustes guardados
+const aj = ['invIzq', 'invDer', 'cambiar'];
+try { aj.forEach(k => { $(k).checked = localStorage.getItem('max_' + k) === '1'; }); } catch (e) {}
+aj.forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('max_' + k, $(k).checked ? '1' : '0'); } catch (e) {} enviarActual(true); }));
+$('vel').addEventListener('input', () => { $('velv').textContent = $('vel').value; enviarActual(true); });
+
+if (!navigator.bluetooth) {
+  $('aviso').style.display = 'block';
+  $('aviso').textContent = 'Este navegador no puede usar Bluetooth. Abre esta página en Chrome, en el móvil Android, y asegúrate de que la dirección empieza por https://';
+  $('conectar').disabled = true;
+}
+
+const escribir = async bytes => {
+  const datos = new Uint8Array([bytes.length + 2, 0x00, ...bytes]);
+  if (car.writeValueWithoutResponse) await car.writeValueWithoutResponse(datos);
+  else await car.writeValue(datos);
+};
+
+// Potencia directa a un puerto: -100..100 (127 = frenar)
+const potencia = (puerto, p) => [0x81, puerto, 0x11, 0x51, 0x00, p & 0xff];
+
+// Cola: solo se envía la orden más reciente, sin pisar la anterior
+const mandar = async (izq, der) => {
+  pendiente = [izq, der];
+  if (ocupado || !car) return;
+  ocupado = true;
+  try {
+    while (pendiente) {
+      const [a, b] = pendiente; pendiente = null;
+      await escribir(potencia(puertos.A, a));
+      await escribir(potencia(puertos.B, b));
+    }
+  } catch (e) { estado('Error al enviar: ' + e.message, true); }
+  ocupado = false;
+};
+
+const luz = async color => { if (car) { try { await escribir([0x81, puertos.luz, 0x11, 0x51, 0x00, color]); } catch (e) {} } };
+
+const alNotificar = ev => {
+  const v = new Uint8Array(ev.target.value.buffer);
+  if (v[2] === 0x04 && v[4] === 0x01) {          // dispositivo conectado a un puerto
+    const puerto = v[3], tipo = v[5] | (v[6] << 8);
+    if (tipo === TIPO_MOTOR_INTERNO && !motoresVistos.includes(puerto)) {
+      motoresVistos.push(puerto); motoresVistos.sort((x, y) => x - y);
+      puertos.A = motoresVistos[0]; if (motoresVistos[1] !== undefined) puertos.B = motoresVistos[1];
+    }
+    if (tipo === TIPO_LUZ) { puertos.luz = puerto; luz(6); }
+  }
+  if (v[2] === 0x01 && v[3] === 0x06 && v[4] === 0x06) $('bat').textContent = 'Pilas: ' + v[5] + '%';
+};
+
+const desconectado = () => {
+  car = null; motoresVistos = [];
+  $('conectar').textContent = 'Conectar con Max'; $('conectar').classList.remove('on');
+  $('bat').textContent = '';
+  estado('Max se ha desconectado. Pulsa el botón verde del bloque y vuelve a conectar.', true);
+};
+
+$('conectar').addEventListener('click', async () => {
+  if (car && disp) { await mandar(0, 0); disp.gatt.disconnect(); return; }
+  try {
+    estado('Buscando a Max… elige «LEGO Move Hub» en la lista.');
+    disp = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICIO] }], optionalServices: [SERVICIO] });
+    disp.addEventListener('gattserverdisconnected', desconectado);
+    estado('Conectando…');
+    const srv = await (await disp.gatt.connect()).getPrimaryService(SERVICIO);
+    car = await srv.getCharacteristic(CARACT);
+    car.addEventListener('characteristicvaluechanged', alNotificar);
+    await car.startNotifications();
+    await escribir([0x01, 0x06, 0x02]);            // pedir batería
+    await escribir([0x01, 0x06, 0x05]);            // y avisar si cambia
+    $('conectar').textContent = 'Desconectar'; $('conectar').classList.add('on');
+    estado('¡Conectado! Arrastra la bola o usa las flechas.');
+    setTimeout(() => luz(6), 600);                 // luz verde
+  } catch (e) {
+    car = null;
+    if (e.name === 'NotFoundError') estado('No se eligió ningún robot. Enciende el bloque (luz parpadeando) y vuelve a probar.', true);
+    else estado('No se pudo conectar: ' + e.message + '. Cierra la app de LEGO y vuelve a probar.', true);
+  }
+});
+
+// --- De dirección a orugas ---
+// y: delante(+)/atrás(-), x: derecha(+)/izquierda(-), de -1 a 1
+let joyX = 0, joyY = 0, flecha = null;
+const lim = n => Math.max(-100, Math.min(100, Math.round(n)));
+
+const calcular = () => {
+  let x = joyX, y = joyY;
+  if (flecha) ({ x, y } = { delante: { x: 0, y: 1 }, atras: { x: 0, y: -1 }, izq: { x: -0.7, y: 0 }, der: { x: 0.7, y: 0 } }[flecha]);
+  const v = +$('vel').value;
+  let izq = lim((y + x) * v), der = lim((y - x) * v);
+  if (Math.abs(izq) < 8) izq = 0;
+  if (Math.abs(der) < 8) der = 0;
+  if ($('invIzq').checked) izq = -izq;
+  if ($('invDer').checked) der = -der;
+  if ($('cambiar').checked) [izq, der] = [der, izq];
+  return [izq, der];
+};
+
+const enviarActual = forzar => {
+  const [a, b] = calcular();
+  const clave = a + ',' + b;
+  if (!forzar && clave === ultimo) return;
+  ultimo = clave;
+  mandar(a, b);
+};
+
+// Joystick
+const joy = $('joy'), bola = $('bola');
+let dedo = null;
+const mover = ev => {
+  const r = joy.getBoundingClientRect(), rad = r.width / 2;
+  let dx = ev.clientX - (r.left + rad), dy = ev.clientY - (r.top + rad);
+  const d = Math.hypot(dx, dy), max = rad * 0.62;
+  if (d > max) { dx *= max / d; dy *= max / d; }
+  bola.style.transform = `translate(${dx}px,${dy}px)`;
+  joyX = dx / max; joyY = -dy / max;
+  enviarActual();
+};
+joy.addEventListener('pointerdown', ev => { dedo = ev.pointerId; joy.setPointerCapture(dedo); joy.classList.add('activo'); mover(ev); });
+joy.addEventListener('pointermove', ev => { if (ev.pointerId === dedo) mover(ev); });
+const soltar = ev => {
+  if (ev.pointerId !== dedo) return;
+  dedo = null; joy.classList.remove('activo');
+  bola.style.transform = ''; joyX = 0; joyY = 0; enviarActual(true);
+};
+joy.addEventListener('pointerup', soltar);
+joy.addEventListener('pointercancel', soltar);
+
+// Flechas: se mueve mientras mantienes pulsado
+document.querySelectorAll('[data-d]').forEach(b => {
+  const on = ev => { ev.preventDefault(); b.setPointerCapture?.(ev.pointerId); flecha = b.dataset.d; b.classList.add('pulsado'); enviarActual(true); };
+  const off = () => { if (flecha === b.dataset.d) { flecha = null; b.classList.remove('pulsado'); enviarActual(true); } };
+  b.addEventListener('pointerdown', on);
+  b.addEventListener('pointerup', off);
+  b.addEventListener('pointercancel', off);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+});
+$('stop').addEventListener('click', () => { flecha = null; joyX = joyY = 0; bola.style.transform = ''; mandar(127, 127); ultimo = ''; });
+
+// Teclado (para probar en el ordenador)
+const teclas = { ArrowUp: 'delante', ArrowDown: 'atras', ArrowLeft: 'izq', ArrowRight: 'der' };
+addEventListener('keydown', e => { if (teclas[e.key] && !e.repeat) { flecha = teclas[e.key]; enviarActual(true); } });
+addEventListener('keyup', e => { if (teclas[e.key] === flecha) { flecha = null; enviarActual(true); } });
+
+// Si se oculta la página, parar
+document.addEventListener('visibilitychange', () => { if (document.hidden && car) { flecha = null; joyX = joyY = 0; mandar(0, 0); } });
+}
+</script>
+</body>
+</html>
