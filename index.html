@@ -50,7 +50,11 @@ details label{display:flex;align-items:center;gap:10px;min-height:44px;color:var
 details input{width:24px;height:24px;accent-color:var(--acc)}
 #aviso{display:none;margin:10px 14px;padding:14px;border-radius:14px;background:#3a1f1d;color:#ffd9d6}
 #bat{font-size:14px;color:var(--dim)}
-#verCara{background:var(--panel)}
+#verCara,#voz,#vozCara{background:var(--panel)}
+#voz.on,#vozCara.on{background:#2fbf71;color:#06210f;animation:latido 1.2s infinite}
+@keyframes latido{50%{box-shadow:0 0 0 8px #2fbf7133}}
+#subtitulo{position:absolute;left:0;right:0;bottom:70px;text-align:center;color:#fff;font-size:20px;padding:0 20px;text-shadow:0 2px 6px #000;pointer-events:none;transition:opacity .4s}
+#ayudaVoz{margin:0 14px 10px;color:var(--dim);font-size:14px}
 #cara{position:fixed;inset:0;background:#05070a;display:none;z-index:10;touch-action:manipulation}
 #cara.on{display:block}
 #cara svg{position:absolute;inset:0;width:100%;height:100%}
@@ -73,6 +77,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 <header>
   <h1>Mando de Max</h1>
   <span id="bat"></span>
+  <button id="voz" type="button">🎤 Voz</button>
   <button id="verCara" type="button">😊 Cara</button>
   <button id="conectar" type="button">Conectar con Max</button>
 </header>
@@ -96,6 +101,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
     </div>
   </section>
 </main>
+<div id="ayudaVoz">Con 🎤 Voz puedes decir: «adelante», «atrás», «izquierda», «derecha», «para», «da una vuelta», «baila», «más rápido», «más despacio», «hola», «ponte contento / triste / enfadado», «a dormir», «despierta».</div>
 <div class="sonidos">
   <button type="button" data-s="hola">👋 Hola</button>
   <button type="button" data-s="bip">🤖 Bip-bup</button>
@@ -116,7 +122,8 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
     <path id="boca" d="M170 170 Q200 196 230 170" stroke="#3be07a" stroke-width="9" stroke-linecap="round" fill="#3be07a22"/>
     <g id="zzz" opacity="0" fill="#9aa4ad" font-family="system-ui,sans-serif" font-weight="700"><text x="320" y="60" font-size="22">z</text><text x="335" y="42" font-size="28">z</text><text x="352" y="22" font-size="34">Z</text></g>
   </svg>
-  <div class="ui arriba"><button type="button" id="pantallaCompleta">⛶ Pantalla completa</button><button type="button" id="volverMando">🎮 Mando</button></div>
+  <div id="subtitulo"></div>
+  <div class="ui arriba"><button type="button" id="vozCara">🎤 Voz</button><button type="button" id="pantallaCompleta">⛶ Pantalla completa</button><button type="button" id="volverMando">🎮 Mando</button></div>
   <div class="ui abajo">
     <button type="button" data-e="contento">😄</button><button type="button" data-e="normal">🙂</button><button type="button" data-e="triste">😢</button>
     <button type="button" data-e="sorprendido">😮</button><button type="button" data-e="enfadado">😠</button><button type="button" data-e="dormido">😴</button>
@@ -305,11 +312,12 @@ $('conectar').addEventListener('click', async () => {
 
 // --- De dirección a orugas ---
 // y: delante(+)/atrás(-), x: derecha(+)/izquierda(-), de -1 a 1
-let joyX = 0, joyY = 0, flecha = null;
+let joyX = 0, joyY = 0, flecha = null, vozMov = null;
 const lim = n => Math.max(-100, Math.min(100, Math.round(n)));
 
 const calcular = () => {
   let x = joyX, y = joyY;
+  if (!flecha && !x && !y && vozMov) ({ x, y } = vozMov);
   if (flecha) ({ x, y } = { delante: { x: 0, y: 1 }, atras: { x: 0, y: -1 }, izq: { x: -0.7, y: 0 }, der: { x: 0.7, y: 0 } }[flecha]);
   if (x || y) { mirar(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, -y * .6))); despierta(); }
   if (obstaculo && y > 0) y = 0;          // con obstáculo delante no avanza, pero puede girar y retroceder
@@ -466,8 +474,87 @@ cara.querySelector('[data-s2]').addEventListener('click', ev => { ev.stopPropaga
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && cara.classList.contains('on')) { try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} } });
 pinta(base);
 
+// --- Control por voz ---
+const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+let reco = null, escuchando = false, hablandoMax = false, pasos = [];
+const subt = t => { $('subtitulo').textContent = t; $('subtitulo').style.opacity = 1; clearTimeout(subt.t); subt.t = setTimeout(() => $('subtitulo').style.opacity = 0, 3000); };
+const decir = texto => {
+  subt('Max: ' + texto);
+  if (mudo || !window.speechSynthesis) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = 'es-ES'; u.pitch = 1.6; u.rate = 1.05;
+    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('es')); if (v) u.voice = v;
+    hablandoMax = true; u.onend = u.onerror = () => setTimeout(() => hablandoMax = false, 300);
+    hablar(Math.min(4000, 350 + texto.length * 70));
+    speechSynthesis.speak(u);
+  } catch (e) { hablandoMax = false; }
+};
+// secuencia de movimientos: [[x, y, ms], ...]
+const moverVoz = secuencia => {
+  pasos.forEach(clearTimeout); pasos = [];
+  let t = 0;
+  secuencia.forEach(([x, y, ms]) => { pasos.push(setTimeout(() => { vozMov = (x || y) ? { x, y } : null; enviarActual(true); }, t)); t += ms; });
+  pasos.push(setTimeout(() => { vozMov = null; enviarActual(true); }, t));
+};
+const pararTodo = () => { pasos.forEach(clearTimeout); pasos = []; vozMov = null; flecha = null; joyX = joyY = 0; enviarActual(true); };
+const ORDENES = [
+  [/\b(adelante|avanza|avanzar|recto|hacia delante|delante|ven|vente)\b/, () => { moverVoz([[0, 1, 2000]]); expresion('contento', 1500); }],
+  [/\b(atras|retrocede|retroceder|marcha atras|vuelve)\b/, () => { moverVoz([[0, -1, 1500]]); }],
+  [/\b(izquierda)\b/, () => { moverVoz([[-0.8, 0, 700]]); mirar(-1, 0); }],
+  [/\b(derecha)\b/, () => { moverVoz([[0.8, 0, 700]]); mirar(1, 0); }],
+  [/\b(vuelta|gira|girar|giro)\b/, () => { moverVoz([[0.9, 0, 2400]]); expresion('sorprendido', 2400); }],
+  [/\b(baila|bailar|bailecito|fiesta)\b/, () => { sonar('contento'); expresion('contento', 4000); moverVoz([[0.8, 0, 500], [-0.8, 0, 500], [0, 1, 400], [0, -1, 400], [0.9, 0, 1200]]); }],
+  [/\b(mas rapido|corre|turbo|rapido)\b/, () => { ponVel(100); sonar('turbo'); decir('¡A toda velocidad!'); }],
+  [/\b(mas despacio|despacio|lento|tranquilo)\b/, () => { ponVel(30); decir('Vale, despacito'); }],
+  [/\b(para|parate|stop|quieto|alto|frena|basta)\b/, () => { pararTodo(); expresion('normal', 1000); }],
+  [/\b(hola|saluda|buenos dias|buenas)\b/, () => { expresion('contento', 2000); decir('¡Hola! Soy Max'); }],
+  [/\b(como te llamas|quien eres)\b/, () => decir('Me llamo Max, soy vuestro robot')],
+  [/\b(contento|feliz|sonrie|alegre)\b/, () => { expresion('contento'); sonar('contento'); }],
+  [/\b(triste)\b/, () => { expresion('triste'); sonar('triste'); }],
+  [/\b(enfadado|enfadate|enojado)\b/, () => expresion('enfadado')],
+  [/\b(sorprendido|sorpresa)\b/, () => expresion('sorprendido')],
+  [/\b(dormir|duermete|duerme|a la cama)\b/, () => { decir('Buenas noches'); setTimeout(() => expresion('dormido'), 1500); }],
+  [/\b(despierta|despiertate|arriba)\b/, () => { expresion('contento'); despierta(); decir('¡Ya estoy despierto!'); }],
+  [/\b(sirena|alarma)\b/, () => sonar('sirena')],
+  [/\b(gracias)\b/, () => { expresion('contento', 1500); decir('¡De nada!'); }]
+];
+const entender = texto => {
+  const t = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  subt('🎤 ' + texto);
+  if (cara.classList.contains('on') === false) estado('He oído: «' + texto + '»');
+  despierta();
+  for (const [re, accion] of ORDENES) if (re.test(t)) { sonarBase('bip'); accion(); return; }
+  expresion('sorprendido', 1200);
+  subt('🎤 ' + texto + ' — no lo he entendido');
+};
+const pintaVoz = () => ['voz', 'vozCara'].forEach(id => { $(id).classList.toggle('on', escuchando); $(id).textContent = escuchando ? '🎤 Escuchando…' : '🎤 Voz'; });
+const empezarVoz = () => {
+  if (!Reco) { estado('Este navegador no reconoce la voz. Usa Chrome en el móvil.', true); return; }
+  if (!reco) {
+    reco = new Reco();
+    reco.lang = 'es-ES'; reco.continuous = true; reco.interimResults = false; reco.maxAlternatives = 1;
+    reco.onresult = ev => {
+      const r = ev.results[ev.results.length - 1];
+      if (r.isFinal && !hablandoMax) entender(r[0].transcript.trim());
+    };
+    reco.onerror = ev => {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { escuchando = false; pintaVoz(); estado('No hay permiso para el micrófono. Actívalo en Chrome y vuelve a pulsar 🎤 Voz.', true); }
+      else if (ev.error === 'network') { estado('El reconocimiento de voz necesita internet.', true); }
+    };
+    reco.onend = () => { if (escuchando) setTimeout(() => { try { reco.start(); } catch (e) {} }, 250); };
+  }
+  escuchando = true; pintaVoz();
+  try { reco.start(); } catch (e) {}
+  sonarBase('bip'); subt('Te escucho. Di «adelante», «para», «baila»…');
+};
+const pararVoz = () => { escuchando = false; pintaVoz(); try { reco?.stop(); } catch (e) {} };
+['voz', 'vozCara'].forEach(id => $(id).addEventListener('click', ev => { ev.stopPropagation(); escuchando ? pararVoz() : empezarVoz(); }));
+if (!Reco) $('ayudaVoz').textContent = 'El control por voz necesita Chrome en el móvil.';
+
 // Si se oculta la página, parar
-document.addEventListener('visibilitychange', () => { if (document.hidden && car) { flecha = null; joyX = joyY = 0; mandar(0, 0); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && car) { pasos.forEach(clearTimeout); vozMov = null; flecha = null; joyX = joyY = 0; mandar(0, 0); } });
 }
 </script>
 </body>
