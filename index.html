@@ -43,6 +43,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;pad
 .vel .rap button{flex:1;background:#2f363d;padding:6px;min-height:40px;font-size:14px}
 .vel .rap button.sel{background:var(--acc);color:#1a1205}
 .sonidos{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:4px 14px 10px}
+.camara{margin:0 14px 10px;padding:10px 12px;border-radius:16px;background:var(--panel)}
+.camfila{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.camfila button{background:#2f363d;padding:8px 12px;min-height:44px}
+#camCodigo{width:6.5em;font:inherit;font-size:20px;letter-spacing:.15em;text-align:center;border-radius:12px;border:2px solid #39424a;background:var(--bg);color:var(--ink);min-height:44px}
+#camInfo{margin-top:6px}
+#camInfo b{font-size:28px;letter-spacing:.2em;color:var(--ink)}
+#camVideo{display:block;width:100%;max-height:70vh;margin-top:8px;border-radius:12px;background:#000;object-fit:contain}
+#camVideo[hidden]{display:none}
 .sonidos button{background:var(--panel)}
 .sonidos .fuego{background:var(--bad);color:#fff;font-weight:700;min-width:140px}
 .sonidos .fuego:disabled{opacity:.5}
@@ -125,6 +133,17 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
   </section>
 </main>
 <div id="ayudaVoz">Con 🎤 Voz di el nombre para elegir robot («Chocolatito, baila», «Max, adelante», «los dos, adelante»). Puedes encadenar órdenes y decir grados o pasos: «adelante, adelante y gira 90 grados a la derecha», «media vuelta», «retrocede dos pasos». Órdenes: «adelante», «atrás», «izquierda», «derecha», «para», «da una vuelta», «baila», «más rápido», «más despacio», «hola», «ponte contento / triste / enfadado», «a dormir», «despierta».</div>
+<section id="camara" class="camara">
+  <div class="camfila">
+    <span class="lbl">📷 Cámara de Max</span>
+    <button type="button" id="camEmitir">📡 Este móvil es la cámara (va en el robot)</button>
+    <button type="button" id="camVer">👀 Ver la cámara</button>
+    <input id="camCodigo" inputmode="numeric" maxlength="4" placeholder="código" aria-label="Código de la cámara">
+    <button type="button" id="camCerrar" hidden>✖ Cerrar cámara</button>
+  </div>
+  <div id="camInfo" class="lbl"></div>
+  <video id="camVideo" playsinline autoplay muted hidden></video>
+</section>
 <div class="sonidos">
   <button type="button" id="disparar" class="fuego">🎯 Disparar</button>
   <button type="button" data-s="hola">👋 Hola</button>
@@ -433,6 +452,82 @@ const disparar = async () => {
 };
 $('disparar').addEventListener('click', disparar);
 $('dispararCara').addEventListener('click', ev => { ev.stopPropagation(); disparar(); });
+
+// --- Cámara de Max: un móvil (el del robot) envía su cámara y otro la ve ---
+// Usa PeerJS solo para que los dos móviles se encuentren; el vídeo va de un móvil al otro. Sin sonido.
+const PREFIJO = 'max-robotito-cam-';
+let peer = null, camStream = null, camLlamadas = [];
+const camInfo = (html) => { $('camInfo').innerHTML = html; };
+const cargarPeer = () => new Promise((ok, mal) => {
+  if (window.Peer) return ok();
+  const sc = document.createElement('script');
+  sc.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+  sc.onload = ok; sc.onerror = () => mal(new Error('no se pudo cargar PeerJS (¿hay internet?)'));
+  document.head.appendChild(sc);
+});
+const camModo = activo => { $('camCerrar').hidden = !activo; $('camEmitir').hidden = activo; $('camVer').hidden = activo; $('camCodigo').hidden = activo; };
+const cerrarCamara = () => {
+  camLlamadas.forEach(c => { try { c.close(); } catch (e) {} }); camLlamadas = [];
+  try { peer?.destroy(); } catch (e) {} peer = null;
+  camStream?.getTracks().forEach(t => t.stop()); camStream = null;
+  $('camVideo').srcObject = null; $('camVideo').hidden = true;
+  camModo(false); camInfo('');
+};
+$('camCerrar').addEventListener('click', cerrarCamara);
+
+$('camEmitir').addEventListener('click', async () => {
+  try {
+    camInfo('Pidiendo permiso para la cámara…');
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20 } }, audio: false });
+    $('camVideo').srcObject = camStream; $('camVideo').hidden = false;
+    await cargarPeer();
+    const crear = () => {
+      const codigo = String(1000 + Math.floor(Math.random() * 9000));
+      peer = new Peer(PREFIJO + codigo);
+      peer.on('open', () => { camModo(true); camInfo('Código de la cámara: <b>' + codigo + '</b> — escríbelo en el otro móvil y pulsa «👀 Ver la cámara».'); sonar('bip'); });
+      peer.on('connection', conn => {                       // el otro móvil pide ver: le mandamos la imagen
+        conn.on('open', () => {
+          const c = peer.call(conn.peer, camStream);
+          camLlamadas.push(c);
+          camInfo('Código: <b>' + codigo + '</b> — 👀 alguien está viendo la cámara.');
+        });
+      });
+      peer.on('error', e => {
+        if (e.type === 'unavailable-id') { try { peer.destroy(); } catch (x) {} crear(); return; }
+        camInfo('Error de la cámara: ' + (e.type || e.message));
+      });
+    };
+    crear();
+  } catch (e) {
+    cerrarCamara();
+    camInfo(e.name === 'NotAllowedError' ? 'No hay permiso para la cámara. Actívalo en Chrome y vuelve a probar.' : 'No se pudo encender la cámara: ' + e.message);
+  }
+});
+
+$('camVer').addEventListener('click', async () => {
+  const codigo = $('camCodigo').value.replace(/\D/g, '');
+  if (codigo.length !== 4) { camInfo('Escribe el código de 4 números que sale en el móvil del robot.'); $('camCodigo').focus(); return; }
+  try {
+    camInfo('Conectando con la cámara ' + codigo + '…');
+    await cargarPeer();
+    peer = new Peer();
+    peer.on('open', () => {
+      const conn = peer.connect(PREFIJO + codigo);
+      const t = setTimeout(() => camInfo('La cámara ' + codigo + ' no contesta. Comprueba el código y que el otro móvil tenga la página abierta.'), 8000);
+      peer.on('call', call => {
+        clearTimeout(t);
+        call.answer();                                     // solo recibimos, no enviamos nada
+        camLlamadas.push(call);
+        call.on('stream', st => { $('camVideo').srcObject = st; $('camVideo').hidden = false; camModo(true); camInfo('📷 Viendo lo que ve el robot. Toca la imagen para verla a pantalla completa.'); sonar('bip'); });
+        call.on('close', () => { camInfo('La cámara se ha cerrado.'); $('camVideo').hidden = true; camModo(false); });
+      });
+      conn.on('error', () => camInfo('No se pudo conectar con la cámara ' + codigo + '.'));
+    });
+    peer.on('error', e => camInfo(e.type === 'peer-unavailable' ? 'No hay ninguna cámara con el código ' + codigo + '.' : 'Error: ' + (e.type || e.message)));
+  } catch (e) { camInfo('No se pudo conectar: ' + e.message); }
+});
+$('camVideo').addEventListener('click', () => { try { $('camVideo').requestFullscreen(); } catch (e) {} });
+addEventListener('pagehide', cerrarCamara);
 
 // ¿A quién mandamos?
 const elegir = id => {
