@@ -47,6 +47,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;pad
 .sonidos .fuego{background:var(--bad);color:#fff;font-weight:700;min-width:140px}
 .sonidos .fuego:disabled{opacity:.5}
 #mute.off{opacity:.55}
+#inclin{display:none;margin:0 14px 6px;padding:8px 14px;border-radius:14px;background:var(--panel);font-size:14px;color:var(--dim)}
+#inclin.peligro{background:#ffb400;color:#1a1205;font-weight:700}
 #sensor{display:none;margin:0 14px 6px;padding:10px 14px;border-radius:14px;background:var(--panel);font-size:15px}
 #sensor.cerca{background:var(--bad);color:#fff;font-weight:700}
 #dist{display:inline-block;width:120px;height:10px;border-radius:6px;background:#39424a;vertical-align:middle;margin-left:8px;overflow:hidden}
@@ -102,6 +104,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 </div>
 <div id="estado">Cierra la app de LEGO. Enciende SOLO el robot que vas a conectar (botón verde) y pulsa su botón de conectar.</div>
 <div id="aviso"></div>
+<div id="inclin" class="inclin">Equilibrio: <span id="inclint">—</span></div>
 <div id="sensor">Sensor de distancia: <span id="distt">—</span><span id="dist"><span id="distb"></span></span></div>
 <main>
   <section class="zona">
@@ -159,6 +162,10 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
   <label><input type="checkbox" id="invDer"> Invertir oruga derecha</label>
   <label><input type="checkbox" id="cambiar"> Cambiar izquierda por derecha</label>
   <label><input type="checkbox" id="frenoAuto" checked> Frenar solo ante obstáculos (sensor de distancia)</label>
+  <label><input type="checkbox" id="antivuelco" checked> Antivuelco: suavizar si el robot se inclina</label>
+  <label>Sensibilidad del antivuelco <input type="range" id="sensInc" min="3" max="15" value="6" style="width:140px;height:24px"> <b id="sensIncv">6°</b></label>
+  <label><input type="checkbox" id="giroSuave" checked> Giros más suaves a alta velocidad</label>
+  <button type="button" id="calibrar" style="background:var(--panel);margin:6px 0">📐 Calibrar equilibrio (robot quieto en el suelo)</button>
   <label>Giro del motor al disparar <input type="range" id="giroDisparo" min="90" max="1080" step="90" value="360" style="width:140px;height:24px"> <b id="giroDisparov">360°</b></label>
   <label>Fuerza del disparo <input type="range" id="fuerzaDisparo" min="30" max="100" step="10" value="100" style="width:140px;height:24px"> <b id="fuerzaDisparov">100%</b></label>
   <label><input type="checkbox" id="invDisparo"> Invertir el giro del disparo</label>
@@ -169,14 +176,14 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 // --- Protocolo LEGO (LWP3) ---
 const SERVICIO = '00001623-1212-efde-1623-785feabcd123';
 const CARACT   = '00001624-1212-efde-1623-785feabcd123';
-const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17, TIPO_SENSOR = 0x25, TIPO_MOTOR_GRIS = 0x26;
+const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17, TIPO_SENSOR = 0x25, TIPO_MOTOR_GRIS = 0x26, TIPO_INCLINACION = 0x28;
 
 const $ = id => document.getElementById(id);
 const estado = (t, err) => { $('estado').textContent = t; $('estado').className = err ? 'err' : ''; };
 
 // Cada robot guarda su propia conexión, sensor y velocidad
 const nuevoRobot = (id, nombre, colorLuz) => ({ id, nombre, colorLuz, car: null, disp: null, puertos: { A: 0x00, B: 0x01, luz: 0x32 }, motores: [],
-  ocupado: false, pendiente: null, sensor: null, gris: null, distancia: null, obstaculo: false, objetivo: [0, 0], actual: [0, 0], enviado: '', bat: null });
+  ocupado: false, pendiente: null, sensor: null, gris: null, inc: null, base: null, muestras: [], desvio: 0, inclinado: false, distancia: null, obstaculo: false, objetivo: [0, 0], actual: [0, 0], enviado: '', bat: null });
 const R = { max: nuevoRobot('max', 'Max', 6), choco: nuevoRobot('choco', 'Chocolatito', 8) };
 const TODOS = [R.max, R.choco];
 let manda = 'max', ultimo = '';
@@ -275,11 +282,13 @@ const alNotificar = r => ev => {
     if (tipo === TIPO_LUZ) { r.puertos.luz = puerto; luz(r, r.colorLuz); }
     if (tipo === TIPO_SENSOR) activarSensor(r, puerto);
     if (tipo === TIPO_MOTOR_GRIS) r.gris = puerto;
+    if (tipo === TIPO_INCLINACION) activarInclinacion(r, puerto);
   }
   if (v[2] === 0x04 && v[4] === 0x00 && v[3] === r.gris) r.gris = null;
   if (v[2] === 0x04 && v[4] === 0x00 && v[3] === r.sensor) {   // sensor desenchufado
     r.sensor = null; r.distancia = null; revisarObstaculo(r);
   }
+  if (v[2] === 0x45 && v[3] === r.inc && v.length >= 6) leerInclinacion(r, (v[4] << 24) >> 24, (v[5] << 24) >> 24);
   if (v[2] === 0x45 && v[3] === r.sensor && v.length >= 5) {   // nueva distancia (0 = pegado, 10 = lejos)
     r.distancia = v[4]; revisarObstaculo(r);
   }
@@ -312,6 +321,35 @@ const revisarObstaculo = r => {
 };
 const revisarTodos = () => TODOS.forEach(revisarObstaculo);
 
+// --- Antivuelco con el sensor de inclinación del bloque blanco ---
+const activarInclinacion = async (r, puerto) => {
+  r.inc = puerto; r.base = null; r.muestras = [];
+  try { await escribir(r, [0x41, puerto, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01]); } catch (e) {}   // modo ángulo, avisar en cada grado
+};
+const leerInclinacion = (r, a, b) => {
+  if (!r.base) {                                   // al conectar, se toma la postura de reposo
+    r.muestras.push([a, b]);
+    if (r.muestras.length >= 4) r.base = [0, 1].map(i => r.muestras.reduce((t, m) => t + m[i], 0) / r.muestras.length);
+    return;
+  }
+  r.desvio = Math.hypot(a - r.base[0], b - r.base[1]);
+  const antes = r.inclinado;
+  r.inclinado = $('antivuelco').checked && r.desvio >= +$('sensInc').value;
+  pintaInclinacion();
+  if (r.inclinado && !antes) { sonar('obstaculo'); expresion('sorprendido', 1200); }
+};
+const pintaInclinacion = () => {
+  const con = TODOS.filter(r => r.car && r.inc !== null);
+  $('inclin').style.display = con.length ? 'block' : 'none';
+  $('inclin').classList.toggle('peligro', con.some(r => r.inclinado));
+  $('inclint').textContent = con.map(r => r.nombre + ': ' + (r.base ? (r.inclinado ? '¡se inclina! ' : 'estable ') + Math.round(r.desvio) + '°' : 'calibrando…')).join(' · ');
+};
+try { const g = localStorage.getItem('max_sensInc'); if (g) $('sensInc').value = g; ['antivuelco', 'giroSuave'].forEach(k => { const v = localStorage.getItem('max_' + k); if (v !== null) $(k).checked = v === '1'; }); } catch (e) {}
+$('sensIncv').textContent = $('sensInc').value + '°';
+$('sensInc').addEventListener('input', () => { $('sensIncv').textContent = $('sensInc').value + '°'; try { localStorage.setItem('max_sensInc', $('sensInc').value); } catch (e) {} });
+['antivuelco', 'giroSuave'].forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('max_' + k, $(k).checked ? '1' : '0'); } catch (e) {} enviarActual(true); }));
+$('calibrar').addEventListener('click', () => { TODOS.forEach(r => { r.base = null; r.muestras = []; r.inclinado = false; }); pintaInclinacion(); estado('Calibrando el equilibrio… deja los robots quietos un segundo.'); sonar('bip'); });
+
 const pintaBoton = r => {
   const b = $('con-' + r.id);
   b.textContent = r.car ? '✅ ' + r.nombre + ' (desconectar)' : 'Conectar con ' + r.nombre;
@@ -320,7 +358,7 @@ const pintaBoton = r => {
 
 const desconectado = r => () => {
   r.objetivo = [0, 0]; r.actual = [0, 0]; r.enviado = '0,0';
-  r.car = null; r.motores = []; r.sensor = null; r.gris = null; r.distancia = null; r.obstaculo = false; r.bat = null; r.ocupado = false;
+  r.car = null; r.motores = []; r.sensor = null; r.gris = null; r.inc = null; r.base = null; r.muestras = []; r.desvio = 0; r.inclinado = false; r.distancia = null; r.obstaculo = false; r.bat = null; r.ocupado = false;
   pintaSensor(); pintaBat(); pintaBoton(r);
   sonar('desconectado');
   estado(r.nombre + ' se ha desconectado. Pulsa su botón verde y vuelve a conectar.', true);
@@ -413,6 +451,7 @@ const direccion = () => {
 };
 const orugas = (r, x, y) => {
   if (r.obstaculo && y > 0) y = 0;          // con obstáculo delante no avanza, pero puede girar y retroceder
+  if ($('giroSuave').checked) x *= 1 - 0.45 * Math.min(1, Math.abs(y)) * (+$('vel').value / 100);   // cuanto más rápido, menos brusco gira
   const v = +$('vel').value;
   let izq = lim((y + x) * v), der = lim((y - x) * v);
   if (Math.abs(izq) < 8) izq = 0;
@@ -435,6 +474,10 @@ const acercar = (v, o, r) => {
   const frenando = Math.abs(o) < Math.abs(v) || Math.sign(o) !== Math.sign(v);   // bajar velocidad o cambiar de sentido
   let paso = frenando ? s.f : s.a;
   if (frenando && (frenoRapido || r.obstaculo)) paso *= 3;                       // PARAR u obstáculo: más rápido, pero sin golpe
+  if (r.inclinado) {                                                              // se está inclinando: nada de tirones
+    if (!frenando) return v;                                                      // no acelera más
+    if (!r.obstaculo && !frenoRapido) paso = Math.min(paso, 1.5);                 // y frena muy suave para que se recupere (salvo emergencia)
+  }
   return Math.abs(o - v) <= paso ? o : v + Math.sign(o - v) * paso;
 };
 setInterval(() => {
