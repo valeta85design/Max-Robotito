@@ -124,7 +124,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
     </div>
   </section>
 </main>
-<div id="ayudaVoz">Con 🎤 Voz di el nombre para elegir robot («Chocolatito, baila», «Max, adelante», «los dos, adelante»). Órdenes: «adelante», «atrás», «izquierda», «derecha», «para», «da una vuelta», «baila», «más rápido», «más despacio», «hola», «ponte contento / triste / enfadado», «a dormir», «despierta».</div>
+<div id="ayudaVoz">Con 🎤 Voz di el nombre para elegir robot («Chocolatito, baila», «Max, adelante», «los dos, adelante»). Puedes encadenar órdenes y decir grados o pasos: «adelante, adelante y gira 90 grados a la derecha», «media vuelta», «retrocede dos pasos». Órdenes: «adelante», «atrás», «izquierda», «derecha», «para», «da una vuelta», «baila», «más rápido», «más despacio», «hola», «ponte contento / triste / enfadado», «a dormir», «despierta».</div>
 <div class="sonidos">
   <button type="button" id="disparar" class="fuego">🎯 Disparar</button>
   <button type="button" data-s="hola">👋 Hola</button>
@@ -166,6 +166,9 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
   <label>Sensibilidad del antivuelco <input type="range" id="sensInc" min="3" max="15" value="6" style="width:140px;height:24px"> <b id="sensIncv">6°</b></label>
   <label><input type="checkbox" id="giroSuave" checked> Giros más suaves a alta velocidad</label>
   <button type="button" id="calibrar" style="background:var(--panel);margin:6px 0">📐 Calibrar equilibrio (robot quieto en el suelo)</button>
+  <label>Largo de cada paso (voz) <input type="range" id="largoPaso" min="180" max="1440" step="90" value="540" style="width:140px;height:24px"> <b id="largoPasov">540°</b></label>
+  <label>Ajuste de giro (voz) <input type="range" id="ajusteGiro" min="1.5" max="6" step="0.1" value="2.8" style="width:140px;height:24px"> <b id="ajusteGirov">2.8</b></label>
+  <button type="button" id="probarGiro" style="background:var(--panel);margin:6px 0">🔄 Probar giro de 360° (para ajustar)</button>
   <label>Giro del motor al disparar <input type="range" id="giroDisparo" min="90" max="1080" step="90" value="360" style="width:140px;height:24px"> <b id="giroDisparov">360°</b></label>
   <label>Fuerza del disparo <input type="range" id="fuerzaDisparo" min="30" max="100" step="10" value="100" style="width:140px;height:24px"> <b id="fuerzaDisparov">100%</b></label>
   <label><input type="checkbox" id="invDisparo"> Invertir el giro del disparo</label>
@@ -183,7 +186,7 @@ const estado = (t, err) => { $('estado').textContent = t; $('estado').className 
 
 // Cada robot guarda su propia conexión, sensor y velocidad
 const nuevoRobot = (id, nombre, colorLuz) => ({ id, nombre, colorLuz, car: null, disp: null, puertos: { A: 0x00, B: 0x01, luz: 0x32 }, motores: [],
-  ocupado: false, pendiente: null, sensor: null, gris: null, inc: null, base: null, muestras: [], desvio: 0, inclinado: false, distancia: null, obstaculo: false, objetivo: [0, 0], actual: [0, 0], enviado: '', bat: null });
+  ocupado: false, pendiente: null, sensor: null, gris: null, inc: null, base: null, muestras: [], desvio: 0, inclinado: false, esperas: {}, enSecuencia: false, distancia: null, obstaculo: false, objetivo: [0, 0], actual: [0, 0], enviado: '', bat: null });
 const R = { max: nuevoRobot('max', 'Max', 6), choco: nuevoRobot('choco', 'Chocolatito', 8) };
 const TODOS = [R.max, R.choco];
 let manda = 'max', ultimo = '';
@@ -291,6 +294,10 @@ const alNotificar = r => ev => {
   if (v[2] === 0x45 && v[3] === r.inc && v.length >= 6) leerInclinacion(r, (v[4] << 24) >> 24, (v[5] << 24) >> 24);
   if (v[2] === 0x45 && v[3] === r.sensor && v.length >= 5) {   // nueva distancia (0 = pegado, 10 = lejos)
     r.distancia = v[4]; revisarObstaculo(r);
+  }
+  if (v[2] === 0x82) for (let i = 3; i + 1 < v.length; i += 2) {   // aviso del motor: orden terminada
+    const w = r.esperas && r.esperas[v[i]];
+    if (w && (v[i + 1] & 0x02 || (v[i + 1] & 0x08 && !(v[i + 1] & 0x01)))) { delete r.esperas[v[i]]; w(); }
   }
   if (v[2] === 0x01 && v[3] === 0x06 && v[4] === 0x06) { r.bat = v[5]; pintaBat(); }
 };
@@ -487,7 +494,7 @@ setInterval(() => {
     if (r.actual[0] || r.actual[1]) quietos = false;
     const a = Math.round(r.actual[0]), b = Math.round(r.actual[1]);
     const clave = a + ',' + b;
-    if (clave === r.enviado || !r.car) return;
+    if (clave === r.enviado || !r.car || r.enSecuencia) return;
     r.enviado = clave;
     mandar(r, a, b);
   });
@@ -672,7 +679,108 @@ const moverVoz = secuencia => {
   secuencia.forEach(([x, y, ms]) => { pasos.push(setTimeout(() => { vozMov = (x || y) ? { x, y } : null; enviarActual(true); }, t)); t += ms; });
   pasos.push(setTimeout(() => { vozMov = null; enviarActual(true); }, t));
 };
-const pararTodo = () => { pasos.forEach(clearTimeout); pasos = []; vozMov = null; flecha = null; joyX = joyY = 0; frenoRapido = true; enviarActual(true); };
+// --- Secuencias de órdenes por voz, contando grados con los sensores de los motores ---
+let secId = 0;
+[['largoPaso', '°', 'max_largoPaso'], ['ajusteGiro', '', 'max_ajusteGiro']].forEach(([id, u, k]) => {
+  try { const g = localStorage.getItem(k); if (g) $(id).value = g; } catch (e) {}
+  const pinta = () => { $(id + 'v').textContent = $(id).value + u; };
+  pinta(); $(id).addEventListener('input', () => { pinta(); try { localStorage.setItem(k, $(id).value); } catch (e) {} });
+});
+const esperarMotor = (r, puerto, ms) => new Promise(ok => {
+  const t = setTimeout(() => { delete r.esperas[puerto]; ok(); }, ms);
+  r.esperas[puerto] = () => { clearTimeout(t); ok(); };
+});
+// mueve cada oruga unos grados de motor: velI/velD con signo (+ adelante)
+const girarGrados = async (r, grados, velI, velD) => {
+  if (!r.car || grados <= 0) return;
+  if ($('invIzq').checked) velI = -velI;
+  if ($('invDer').checked) velD = -velD;
+  let [pI, pD] = [r.puertos.A, r.puertos.B];
+  if ($('cambiar').checked) [pI, pD] = [pD, pI];
+  const g = Math.round(grados), ms = 1500 + g / (Math.max(Math.abs(velI), Math.abs(velD), 10) * 4) * 1000 * 1.6;
+  const espI = esperarMotor(r, pI, ms), espD = esperarMotor(r, pD, ms);
+  for (const [p, vel] of [[pI, velI], [pD, velD]]) {
+    await escribir(r, [0x81, p, 0x11, 0x05, 0x2c, 0x01, 0x00]);   // aceleración suave 300 ms
+    await escribir(r, [0x81, p, 0x11, 0x06, 0x2c, 0x01, 0x00]);   // frenado suave 300 ms
+    await escribir(r, [0x81, p, 0x11, 0x0B, ...int32(g), vel & 0xff, 100, 127, 0x03]);
+  }
+  await Promise.all([espI, espD]);
+};
+const frenarSecuencia = async r => {
+  if (!r.car) return;
+  for (const p of [r.puertos.A, r.puertos.B]) { try { await escribir(r, potencia(p, 127)); await escribir(r, potencia(p, 0)); } catch (e) {} }
+  Object.values(r.esperas).forEach(w => w()); r.esperas = {};
+};
+const FLECHA = { F: '⬆️', B: '⬇️' };
+const describir = pasos => pasos.map(p => p.t === 'gira' ? (p.dir > 0 ? '↪️' : '↩️') + p.deg + '°' : FLECHA[p.t] + (p.n > 1 ? '×' + p.n : '')).join('  ');
+const ejecutarSecuencia = async plan => {
+  const id = ++secId;
+  const robots = elegidos().filter(r => r.car);
+  if (!robots.length) { estado('Conecta primero un robot.', true); return; }
+  subt('Plan: ' + describir(plan));
+  robots.forEach(r => { r.enSecuencia = true; r.cortado = false; r.avanzando = false; r.objetivo = [0, 0]; r.actual = [0, 0]; });
+  const v = Math.max(25, Math.round(+$('vel').value * 0.8));
+  for (const paso of plan) {
+    if (id !== secId) break;
+    if (paso.t === 'gira') {
+      mirar(paso.dir, 0);
+      const g = paso.deg * +$('ajusteGiro').value;
+      await Promise.all(robots.map(r => girarGrados(r, g, paso.dir * v, -paso.dir * v)));
+    } else {
+      const sentido = paso.t === 'F' ? 1 : -1;
+      mirar(0, sentido > 0 ? -.3 : .4);
+      if (sentido > 0 && robots.some(r => r.obstaculo)) { sonar('obstaculo'); expresion('sorprendido', 1500); break; }
+      robots.forEach(r => r.avanzando = sentido > 0);
+      await Promise.all(robots.map(r => girarGrados(r, paso.n * +$('largoPaso').value, sentido * v, sentido * v)));
+      robots.forEach(r => r.avanzando = false);
+      if (robots.some(r => r.cortado)) { expresion('sorprendido', 1500); break; }
+    }
+    if (id !== secId) break;
+    await new Promise(ok => setTimeout(ok, 250));   // pausa entre órdenes para que no se tambalee
+  }
+  robots.forEach(r => { r.enSecuencia = false; r.enviado = '0,0'; });
+  mirar(0, 0);
+  if (id === secId) { sonarBase('bip'); expresion('contento', 1000); }
+};
+// el sensor de distancia también corta una secuencia
+setInterval(() => { TODOS.forEach(r => { if (r.enSecuencia && r.obstaculo && r.avanzando && !r.cortado) { r.cortado = true; frenarSecuencia(r); sonar('obstaculo'); } }); }, 100);
+
+// --- Entender una frase con varias órdenes: «adelante, adelante y gira 180 grados a la derecha» ---
+const NUM = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+  quince: 15, veinte: 20, treinta: 30, cuarenta: 40, cuarentaicinco: 45, sesenta: 60, noventa: 90, cien: 100 };
+const planificar = t => {
+  t = t.replace(/cuarenta y cinco/g, '45').replace(/ciento ochenta/g, '180').replace(/doscientos setenta/g, '270').replace(/trescientos sesenta/g, '360')
+       .replace(/media vuelta/g, ' gira 180 grados ').replace(/(vuelta entera|vuelta completa|una vuelta|da la vuelta)/g, ' gira 360 grados ')
+       .replace(/(\d+)\s*º/g, '$1 grados');
+  const w = t.split(/[^a-z0-9ñ]+/).filter(Boolean);
+  const plan = []; let gradosPend = null;
+  const num = x => /^\d+$/.test(x) ? +x : NUM[x];
+  for (let i = 0; i < w.length; i++) {
+    const p = w[i], sig = w[i + 1], sig2 = w[i + 2], ult = plan[plan.length - 1];
+    if (/^(adelante|avanza|avanzar|avance|delante|recto|alante|palante)$/.test(p)) {
+      let n = 1; if (num(sig) && !/^grados?$/.test(sig2 || '')) { n = num(sig); i++; if (/^(pasos?|veces|vez)$/.test(w[i + 1] || '')) i++; }
+      plan.push({ t: 'F', n });
+    } else if (/^(atras|retrocede|retroceder|retrocedes)$/.test(p)) {
+      let n = 1; if (num(sig) && !/^grados?$/.test(sig2 || '')) { n = num(sig); i++; if (/^(pasos?|veces|vez)$/.test(w[i + 1] || '')) i++; }
+      plan.push({ t: 'B', n });
+    } else if (/^(gira|girar|gire|giro|giras)$/.test(p)) {
+      plan.push({ t: 'gira', deg: gradosPend || 90, dir: 1, conDir: false, conDeg: !!gradosPend }); gradosPend = null;
+    } else if (num(p) && /^grados?$/.test(sig || '')) {
+      const g = num(p); i++;
+      if (ult && ult.t === 'gira' && !ult.conDeg) { ult.deg = g; ult.conDeg = true; } else gradosPend = g;
+    } else if (p === 'derecha' || p === 'izquierda') {
+      const dir = p === 'derecha' ? 1 : -1;
+      if (ult && ult.t === 'gira' && !ult.conDir && ult.recien) { ult.dir = dir; ult.conDir = true; }
+      else { plan.push({ t: 'gira', deg: gradosPend || 90, dir, conDir: true, conDeg: !!gradosPend }); gradosPend = null; }
+    }
+    // «gira ... a la derecha»: la dirección que va justo detrás pertenece al mismo giro
+    plan.forEach(x => x.recien = false); if (plan.length && plan[plan.length - 1].t === 'gira' && !plan[plan.length - 1].conDir) plan[plan.length - 1].recien = true;
+  }
+  return plan;
+};
+
+const pararTodo = () => { secId++; TODOS.forEach(r => { if (r.enSecuencia) frenarSecuencia(r); r.enSecuencia = false; }); pasos.forEach(clearTimeout); pasos = []; vozMov = null; flecha = null; joyX = joyY = 0; frenoRapido = true; enviarActual(true); };
+$('probarGiro').addEventListener('click', () => { sonar('bip'); ejecutarSecuencia([{ t: 'gira', deg: 360, dir: 1 }]); });
 const ORDENES = [
   [/\b(adelante|avanza|avanzar|recto|hacia delante|delante|ven|vente)\b/, () => { moverVoz([[0, 1, 2000]]); expresion('contento', 1500); }],
   [/\b(atras|retrocede|retroceder|marcha atras|vuelve)\b/, () => { moverVoz([[0, -1, 1500]]); }],
@@ -705,6 +813,9 @@ const entender = texto => {
   else if (/\b(chocolatito|chocolate|choco)\b/.test(t)) quien = 'choco';
   else if (/\bmax\b/.test(t)) quien = 'max';
   if (quien && quien !== manda) elegir(quien);
+  if (/\b(para|parate|stop|quieto|alto|frena|basta)\b/.test(t) && !/\b(adelante|atras|derecha|izquierda|gira)\b/.test(t)) { sonarBase('bip'); pararTodo(); expresion('normal', 1000); return; }
+  const plan = /\b(baila|bailar|bailecito|fiesta)\b/.test(t) ? [] : planificar(t);
+  if (plan.length) { sonarBase('bip'); expresion('contento', 800); pasos.forEach(clearTimeout); vozMov = null; ejecutarSecuencia(plan); return; }
   for (const [re, accion] of ORDENES) if (re.test(t)) { sonarBase('bip'); accion(); return; }
   if (quien) { sonarBase('bip'); expresion('contento', 1200); decir(quien === 'ambos' ? '¡Aquí estamos!' : '¡Dime!'); return; }
   expresion('sorprendido', 1200);
