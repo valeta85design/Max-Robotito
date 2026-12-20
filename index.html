@@ -97,6 +97,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
     </div>
     <div class="vel">
       <div class="fila"><span class="lbl">Velocidad</span><input id="vel" type="range" min="20" max="100" step="5" value="60" aria-label="Velocidad"><b id="velv">60%</b></div>
+      <div class="fila"><span class="lbl">Frenado</span><input id="suave" type="range" min="0" max="3" step="1" value="2" aria-label="Suavidad al frenar"><b id="suavev" style="font-size:16px;min-width:5.5em">Suave</b></div>
       <div class="rap"><button type="button" data-v="30">🐢 Lenta</button><button type="button" data-v="60">Normal</button><button type="button" data-v="100">🚀 Rápida</button></div>
     </div>
   </section>
@@ -277,6 +278,7 @@ const revisarObstaculo = () => {
 };
 
 const desconectado = () => {
+  objetivo = [0, 0]; actualV = [0, 0]; enviado = '0,0';
   car = null; motoresVistos = []; puertoSensor = null; distancia = null; obstaculo = false;
   $('sensor').style.display = 'none'; $('sensor').classList.remove('cerca');
   sonar('desconectado');
@@ -286,7 +288,7 @@ const desconectado = () => {
 };
 
 $('conectar').addEventListener('click', async () => {
-  if (car && disp) { await mandar(0, 0); disp.gatt.disconnect(); return; }
+  if (car && disp) { pararYa(); await mandar(0, 0); disp.gatt.disconnect(); return; }
   try {
     sonar('bip');
     estado('Buscando a Max… elige «LEGO Move Hub» en la lista.');
@@ -331,13 +333,38 @@ const calcular = () => {
   return [izq, der];
 };
 
+// --- Aceleración y frenado suaves (para que no se caiga el móvil) ---
+// pasos por tic de 40 ms: [acelerar, frenar]. 0 = sin suavizar
+const SUAVIDAD = [{ n: 'Brusco', a: 200, f: 200 }, { n: 'Normal', a: 6, f: 8 }, { n: 'Suave', a: 4, f: 4 }, { n: 'Muy suave', a: 3, f: 2.5 }];
+let objetivo = [0, 0], actualV = [0, 0], enviado = '', frenoRapido = false;
+try { const g = localStorage.getItem('max_suave'); if (g !== null) $('suave').value = g; } catch (e) {}
+const pintaSuave = () => { $('suavev').textContent = SUAVIDAD[+$('suave').value].n; };
+pintaSuave();
+$('suave').addEventListener('input', () => { pintaSuave(); try { localStorage.setItem('max_suave', $('suave').value); } catch (e) {} });
+const acercar = (v, o) => {
+  const s = SUAVIDAD[+$('suave').value];
+  const frenando = Math.abs(o) < Math.abs(v) || Math.sign(o) !== Math.sign(v);   // bajar velocidad o cambiar de sentido
+  let paso = frenando ? s.f : s.a;
+  if (frenando && (frenoRapido || obstaculo)) paso *= 3;                         // PARAR u obstáculo: más rápido, pero sin golpe
+  return Math.abs(o - v) <= paso ? o : v + Math.sign(o - v) * paso;
+};
+setInterval(() => {
+  actualV = [acercar(actualV[0], objetivo[0]), acercar(actualV[1], objetivo[1])];
+  if (frenoRapido && !actualV[0] && !actualV[1]) frenoRapido = false;
+  const a = Math.round(actualV[0]), b = Math.round(actualV[1]);
+  const clave = a + ',' + b;
+  if (clave === enviado) return;
+  enviado = clave;
+  mandar(a, b);
+}, 40);
 const enviarActual = forzar => {
   const [a, b] = calcular();
-  const clave = a + ',' + b;
-  if (!forzar && clave === ultimo) return;
-  ultimo = clave;
-  mandar(a, b);
+  ultimo = a + ',' + b;
+  objetivo = [a, b];
+  if (forzar) enviado = '';
 };
+// parada inmediata (solo para emergencias: página oculta, desconectar)
+const pararYa = () => { objetivo = [0, 0]; actualV = [0, 0]; enviado = '0,0'; mandar(0, 0); };
 
 // Joystick
 const joy = $('joy'), bola = $('bola');
@@ -370,7 +397,7 @@ document.querySelectorAll('[data-d]').forEach(b => {
   b.addEventListener('pointercancel', off);
   b.addEventListener('contextmenu', e => e.preventDefault());
 });
-$('stop').addEventListener('click', () => { flecha = null; joyX = joyY = 0; bola.style.transform = ''; mandar(127, 127); ultimo = ''; });
+$('stop').addEventListener('click', () => { flecha = null; joyX = joyY = 0; vozMov = null; bola.style.transform = ''; frenoRapido = true; enviarActual(true); });
 
 // Teclado (para probar en el ordenador)
 const teclas = { ArrowUp: 'delante', ArrowDown: 'atras', ArrowLeft: 'izq', ArrowRight: 'der' };
@@ -506,7 +533,7 @@ const moverVoz = secuencia => {
   secuencia.forEach(([x, y, ms]) => { pasos.push(setTimeout(() => { vozMov = (x || y) ? { x, y } : null; enviarActual(true); }, t)); t += ms; });
   pasos.push(setTimeout(() => { vozMov = null; enviarActual(true); }, t));
 };
-const pararTodo = () => { pasos.forEach(clearTimeout); pasos = []; vozMov = null; flecha = null; joyX = joyY = 0; enviarActual(true); };
+const pararTodo = () => { pasos.forEach(clearTimeout); pasos = []; vozMov = null; flecha = null; joyX = joyY = 0; frenoRapido = true; enviarActual(true); };
 const ORDENES = [
   [/\b(adelante|avanza|avanzar|recto|hacia delante|delante|ven|vente)\b/, () => { moverVoz([[0, 1, 2000]]); expresion('contento', 1500); }],
   [/\b(atras|retrocede|retroceder|marcha atras|vuelve)\b/, () => { moverVoz([[0, -1, 1500]]); }],
@@ -570,7 +597,7 @@ const pararVoz = () => { escuchando = false; pintaVoz(); try { reco?.stop(); } c
 if (!Reco) $('ayudaVoz').textContent = 'El control por voz necesita Chrome en el móvil.';
 
 // Si se oculta la página, parar
-document.addEventListener('visibilitychange', () => { if (document.hidden && car) { pasos.forEach(clearTimeout); vozMov = null; flecha = null; joyX = joyY = 0; mandar(0, 0); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && car) { pasos.forEach(clearTimeout); vozMov = null; flecha = null; joyX = joyY = 0; pararYa(); } });
 }
 </script>
 </body>
