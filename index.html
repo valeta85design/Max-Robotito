@@ -484,14 +484,21 @@ $('camEmitir').addEventListener('click', async () => {
     const crear = () => {
       const codigo = String(1000 + Math.floor(Math.random() * 9000));
       peer = new Peer(PREFIJO + codigo);
-      peer.on('open', () => { camModo(true); camInfo('Código de la cámara: <b>' + codigo + '</b> — escríbelo en el otro móvil y pulsa «👀 Ver la cámara».'); sonar('bip'); });
+      peer.on('open', async () => { camModo(true); camInfo('Código de la cámara: <b>' + codigo + '</b> — escríbelo en el otro móvil y pulsa «👀 Ver la cámara». Deja este móvil con la página abierta y la pantalla encendida.'); sonar('bip'); try { wake = wake || await navigator.wakeLock?.request('screen'); } catch (e) {} });
       peer.on('connection', conn => {                       // el otro móvil pide ver: le mandamos la imagen
-        conn.on('open', () => {
-          const c = peer.call(conn.peer, camStream);
-          camLlamadas.push(c);
-          camInfo('Código: <b>' + codigo + '</b> — 👀 alguien está viendo la cámara.');
-        });
+        camInfo('Código: <b>' + codigo + '</b> — 📞 alguien quiere ver la cámara, enviando imagen…');
+        const c = peer.call(conn.peer, camStream);
+        camLlamadas.push(c);
+        c.on('error', e => camInfo('Código: <b>' + codigo + '</b> — ❌ no se pudo enviar la imagen (' + (e.type || e.message) + ').'));
+        let mirando = false;
+        const vigila = setInterval(async () => {
+          const pc = c.peerConnection; if (!pc) return;
+          if (pc.connectionState === 'connected' && !mirando) { mirando = true; camInfo('Código: <b>' + codigo + '</b> — 👀 alguien está viendo la cámara.'); }
+          if (pc.connectionState === 'failed') { clearInterval(vigila); camInfo('Código: <b>' + codigo + '</b> — ❌ los móviles no consiguen enlazarse. Poned los dos en el mismo wifi.'); }
+        }, 1000);
+        c.on('close', () => clearInterval(vigila));
       });
+      peer.on('disconnected', () => { camInfo('Código: <b>' + codigo + '</b> — ⚠️ se perdió internet, reintentando…'); try { peer.reconnect(); } catch (e) {} });
       peer.on('error', e => {
         if (e.type === 'unavailable-id') { try { peer.destroy(); } catch (x) {} crear(); return; }
         camInfo('Error de la cámara: ' + (e.type || e.message));
@@ -512,13 +519,18 @@ $('camVer').addEventListener('click', async () => {
     await cargarPeer();
     peer = new Peer();
     peer.on('open', () => {
+      camInfo('Paso 1 de 3 ✅ conectado a internet. Buscando la cámara ' + codigo + '…');
       const conn = peer.connect(PREFIJO + codigo);
-      const t = setTimeout(() => camInfo('La cámara ' + codigo + ' no contesta. Comprueba el código y que el otro móvil tenga la página abierta.'), 8000);
+      let paso = 1;
+      const t = setTimeout(() => {
+        if (paso === 1) camInfo('❌ La cámara ' + codigo + ' no contesta. Mira en el móvil del robot: ¿sale ese mismo código y la página sigue abierta con la pantalla encendida?');
+        else camInfo('❌ La cámara contestó, pero la imagen no llega. Poned los dos móviles en el mismo wifi y volved a probar.');
+      }, 20000);
       peer.on('call', call => {
-        clearTimeout(t);
+        paso = 2; camInfo('Paso 2 de 3 ✅ cámara encontrada. Recibiendo la imagen…');
         call.answer();                                     // solo recibimos, no enviamos nada
         camLlamadas.push(call);
-        call.on('stream', st => { $('camVideo').srcObject = st; $('camVideo').hidden = false; camModo(true); camInfo('📷 Viendo lo que ve el robot. Toca la imagen para verla a pantalla completa.'); sonar('bip'); });
+        call.on('stream', st => { clearTimeout(t); $('camVideo').srcObject = st; $('camVideo').hidden = false; camModo(true); camInfo('Paso 3 de 3 ✅ 📷 Viendo lo que ve el robot. Toca la imagen para verla a pantalla completa.'); sonar('bip'); });
         call.on('close', () => { camInfo('La cámara se ha cerrado.'); $('camVideo').hidden = true; camModo(false); });
       });
       conn.on('error', () => camInfo('No se pudo conectar con la cámara ' + codigo + '.'));
