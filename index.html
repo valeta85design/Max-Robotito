@@ -476,7 +476,8 @@ pinta(base);
 
 // --- Control por voz ---
 const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
-let reco = null, escuchando = false, hablandoMax = false, pasos = [];
+let reco = null, escuchando = false, hablandoMax = false, pasos = [], sordoHasta = 0, ultimaFrase = '', ultimoOido = '', ultimoOidoT = 0;
+const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
 const subt = t => { $('subtitulo').textContent = t; $('subtitulo').style.opacity = 1; clearTimeout(subt.t); subt.t = setTimeout(() => $('subtitulo').style.opacity = 0, 3000); };
 const decir = texto => {
   subt('Max: ' + texto);
@@ -486,8 +487,15 @@ const decir = texto => {
     const u = new SpeechSynthesisUtterance(texto);
     u.lang = 'es-ES'; u.pitch = 1.6; u.rate = 1.05;
     const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('es')); if (v) u.voice = v;
-    hablandoMax = true; u.onend = u.onerror = () => setTimeout(() => hablandoMax = false, 300);
-    hablar(Math.min(4000, 350 + texto.length * 70));
+    const dura = 900 + texto.length * 90;
+    ultimaFrase = norm(texto);
+    hablandoMax = true; sordoHasta = Date.now() + dura + 1500;
+    try { reco?.abort(); } catch (e) {}                       // apagar el micro mientras habla
+    const fin = () => { if (!hablandoMax) return; hablandoMax = false; sordoHasta = Date.now() + 1200;
+      setTimeout(() => { if (escuchando) { try { reco.start(); } catch (e) {} } }, 1200); };
+    u.onend = u.onerror = fin;
+    setTimeout(fin, dura + 2500);                              // por si el móvil no avisa al terminar
+    hablar(Math.min(4000, dura));
     speechSynthesis.speak(u);
   } catch (e) { hablandoMax = false; }
 };
@@ -507,16 +515,16 @@ const ORDENES = [
   [/\b(vuelta|gira|girar|giro)\b/, () => { moverVoz([[0.9, 0, 2400]]); expresion('sorprendido', 2400); }],
   [/\b(baila|bailar|bailecito|fiesta)\b/, () => { sonar('contento'); expresion('contento', 4000); moverVoz([[0.8, 0, 500], [-0.8, 0, 500], [0, 1, 400], [0, -1, 400], [0.9, 0, 1200]]); }],
   [/\b(mas rapido|corre|turbo|rapido)\b/, () => { ponVel(100); sonar('turbo'); decir('¡A toda velocidad!'); }],
-  [/\b(mas despacio|despacio|lento|tranquilo)\b/, () => { ponVel(30); decir('Vale, despacito'); }],
+  [/\b(mas despacio|despacio|lento|tranquilo)\b/, () => { ponVel(30); decir('Vale, sin prisa'); }],
   [/\b(para|parate|stop|quieto|alto|frena|basta)\b/, () => { pararTodo(); expresion('normal', 1000); }],
-  [/\b(hola|saluda|buenos dias|buenas)\b/, () => { expresion('contento', 2000); decir('¡Hola! Soy Max'); }],
+  [/\b(hola|saluda|buenos dias|buenas)\b/, () => { expresion('contento', 2000); decir('¡Encantado! Soy Max'); }],
   [/\b(como te llamas|quien eres)\b/, () => decir('Me llamo Max, soy vuestro robot')],
   [/\b(contento|feliz|sonrie|alegre)\b/, () => { expresion('contento'); sonar('contento'); }],
   [/\b(triste)\b/, () => { expresion('triste'); sonar('triste'); }],
   [/\b(enfadado|enfadate|enojado)\b/, () => expresion('enfadado')],
   [/\b(sorprendido|sorpresa)\b/, () => expresion('sorprendido')],
-  [/\b(dormir|duermete|duerme|a la cama)\b/, () => { decir('Buenas noches'); setTimeout(() => expresion('dormido'), 1500); }],
-  [/\b(despierta|despiertate|arriba)\b/, () => { expresion('contento'); despierta(); decir('¡Ya estoy despierto!'); }],
+  [/\b(dormir|duermete|duerme|a la cama)\b/, () => { decir('Que descanséis'); setTimeout(() => expresion('dormido'), 1500); }],
+  [/\b(despierta|despiertate|arriba)\b/, () => { expresion('contento'); despierta(); decir('¡Ya estoy aquí!'); }],
   [/\b(sirena|alarma)\b/, () => sonar('sirena')],
   [/\b(gracias)\b/, () => { expresion('contento', 1500); decir('¡De nada!'); }]
 ];
@@ -536,14 +544,22 @@ const empezarVoz = () => {
     reco = new Reco();
     reco.lang = 'es-ES'; reco.continuous = true; reco.interimResults = false; reco.maxAlternatives = 1;
     reco.onresult = ev => {
-      const r = ev.results[ev.results.length - 1];
-      if (r.isFinal && !hablandoMax) entender(r[0].transcript.trim());
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (!r.isFinal) continue;
+        const texto = r[0].transcript.trim(), n = norm(texto);
+        if (!n || hablandoMax || Date.now() < sordoHasta) continue;               // es Max hablando
+        if (ultimaFrase && (ultimaFrase.includes(n) || n.includes(ultimaFrase))) continue;   // su propio eco
+        if (n === ultimoOido && Date.now() - ultimoOidoT < 2500) continue;        // repetido por el móvil
+        ultimoOido = n; ultimoOidoT = Date.now();
+        entender(texto);
+      }
     };
     reco.onerror = ev => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { escuchando = false; pintaVoz(); estado('No hay permiso para el micrófono. Actívalo en Chrome y vuelve a pulsar 🎤 Voz.', true); }
       else if (ev.error === 'network') { estado('El reconocimiento de voz necesita internet.', true); }
     };
-    reco.onend = () => { if (escuchando) setTimeout(() => { try { reco.start(); } catch (e) {} }, 250); };
+    reco.onend = () => { if (escuchando && !hablandoMax) setTimeout(() => { if (escuchando && !hablandoMax) { try { reco.start(); } catch (e) {} } }, 300); };
   }
   escuchando = true; pintaVoz();
   try { reco.start(); } catch (e) {}
