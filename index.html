@@ -111,7 +111,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
   <button type="button" data-r="choco">🍫 Chocolatito</button>
   <button type="button" data-r="ambos">👯 Los dos</button>
 </div>
-<div id="version" style="padding:0 14px;color:var(--dim);font-size:12px">Max · versión 17</div>
+<div id="version" style="padding:0 14px;color:var(--dim);font-size:12px">Max · versión 18</div>
 <div id="estado">Cierra la app de LEGO. Enciende SOLO el robot que vas a conectar (botón verde) y pulsa su botón de conectar.</div>
 <div id="aviso"></div>
 <div id="inclin" class="inclin">Equilibrio: <span id="inclint">—</span></div>
@@ -417,6 +417,7 @@ const conectar = async r => {
     estado('¡' + r.nombre + ' conectado! Arrastra la bola para moverte.');
     sonar('conectado');
     setTimeout(() => luz(r, r.colorLuz), 600);       // Max verde, Chocolatito naranja
+    setTimeout(() => { if (r.car) estado(r.nombre + ' conectado. Encontrado: orugas ' + (r.motores.length >= 2 ? '✅' : '❓') + ' · motor gris ' + (r.gris !== null ? '✅ (hueco ' + 'ABCD'[r.gris] + ')' : '❌') + ' · sensor de distancia ' + (r.sensor !== null ? '✅' : '❌') + ' · equilibrio ' + (r.inc !== null ? '✅' : '❌')); }, 1500);
   } catch (e) {
     r.car = null; pintaBoton(r);
     if (e.name === 'NotFoundError') estado('No se eligió ningún robot. Enciende el bloque (luz parpadeando) y vuelve a probar.', true);
@@ -440,13 +441,15 @@ const disparar = async () => {
   if (recargando) return;
   const con = elegidos().filter(r => r.car);
   if (!con.length) { estado('Conecta primero el robot que dispara.', true); return; }
-  const listos = con.filter(r => r.gris !== null);
-  if (!listos.length) { estado('No encuentro el motor gris en ' + con.map(r => r.nombre).join(' ni en ') + '. Enchúfalo en uno de los huecos del final del bloque blanco y vuelve a conectar.', true); return; }
+  // si el bloque no avisó de qué hay enchufado, probamos los dos huecos de cable (C y D) que no sean el sensor
+  con.forEach(r => { r.puertosDisparo = r.gris !== null ? [r.gris] : [0x02, 0x03].filter(p => p !== r.sensor); });
+  const listos = con;
+  if (con.some(r => r.gris === null)) estado('No he detectado el motor gris: pruebo los dos huecos del cable (C y D).');
   recargando = true; ['disparar', 'dispararCara'].forEach(id => $(id).disabled = true);
   const grados = +$('giroDisparo').value, f = +$('fuerzaDisparo').value * ($('invDisparo').checked ? -1 : 1);
   sonar('disparo'); expresion('enfadado', 900);
   for (const r of listos) {
-    try { await escribir(r, [0x81, r.gris, 0x11, 0x0B, ...int32(grados), f & 0xff, 100, 127, 0x00]); } catch (e) {}   // girar X grados y frenar
+    for (const pg of r.puertosDisparo) { try { await escribir(r, [0x81, pg, 0x11, 0x0B, ...int32(grados), f & 0xff, 100, 127, 0x00]); } catch (e) {} }   // girar X grados y frenar
     luz(r, 9); setTimeout(() => luz(r, r.colorLuz), 600);
   }
   estado('¡Pium! ' + listos.map(r => r.nombre).join(' y ') + (listos.length > 1 ? ' han disparado.' : ' ha disparado.'));
