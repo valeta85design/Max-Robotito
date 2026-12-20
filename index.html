@@ -44,6 +44,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;pad
 .vel .rap button.sel{background:var(--acc);color:#1a1205}
 .sonidos{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:4px 14px 10px}
 .sonidos button{background:var(--panel)}
+.sonidos .fuego{background:var(--bad);color:#fff;font-weight:700;min-width:140px}
+.sonidos .fuego:disabled{opacity:.5}
 #mute.off{opacity:.55}
 #sensor{display:none;margin:0 14px 6px;padding:10px 14px;border-radius:14px;background:var(--panel);font-size:15px}
 #sensor.cerca{background:var(--bad);color:#fff;font-weight:700}
@@ -121,6 +123,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 </main>
 <div id="ayudaVoz">Con 🎤 Voz di el nombre para elegir robot («Chocolatito, baila», «Max, adelante», «los dos, adelante»). Órdenes: «adelante», «atrás», «izquierda», «derecha», «para», «da una vuelta», «baila», «más rápido», «más despacio», «hola», «ponte contento / triste / enfadado», «a dormir», «despierta».</div>
 <div class="sonidos">
+  <button type="button" id="disparar" class="fuego">🎯 Disparar</button>
   <button type="button" data-s="hola">👋 Hola</button>
   <button type="button" data-s="bip">🤖 Bip-bup</button>
   <button type="button" data-s="contento">😄 Contento</button>
@@ -147,6 +150,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
     <button type="button" data-e="contento">😄</button><button type="button" data-e="normal">🙂</button><button type="button" data-e="triste">😢</button>
     <button type="button" data-e="sorprendido">😮</button><button type="button" data-e="enfadado">😠</button><button type="button" data-e="dormido">😴</button>
     <button type="button" data-s2="hola">👋 Saludar</button>
+    <button type="button" id="dispararCara">🎯 Disparar</button>
   </div>
 </div>
 <details>
@@ -155,6 +159,9 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
   <label><input type="checkbox" id="invDer"> Invertir oruga derecha</label>
   <label><input type="checkbox" id="cambiar"> Cambiar izquierda por derecha</label>
   <label><input type="checkbox" id="frenoAuto" checked> Frenar solo ante obstáculos (sensor de distancia)</label>
+  <label>Giro del motor al disparar <input type="range" id="giroDisparo" min="90" max="1080" step="90" value="360" style="width:140px;height:24px"> <b id="giroDisparov">360°</b></label>
+  <label>Fuerza del disparo <input type="range" id="fuerzaDisparo" min="30" max="100" step="10" value="100" style="width:140px;height:24px"> <b id="fuerzaDisparov">100%</b></label>
+  <label><input type="checkbox" id="invDisparo"> Invertir el giro del disparo</label>
   <label>Distancia de frenado <input type="range" id="umbral" min="1" max="8" value="3" style="width:140px;height:24px"> <b id="umbralv">3</b></label>
 </details>
 <script>
@@ -162,14 +169,14 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 // --- Protocolo LEGO (LWP3) ---
 const SERVICIO = '00001623-1212-efde-1623-785feabcd123';
 const CARACT   = '00001624-1212-efde-1623-785feabcd123';
-const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17, TIPO_SENSOR = 0x25;
+const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17, TIPO_SENSOR = 0x25, TIPO_MOTOR_GRIS = 0x26;
 
 const $ = id => document.getElementById(id);
 const estado = (t, err) => { $('estado').textContent = t; $('estado').className = err ? 'err' : ''; };
 
 // Cada robot guarda su propia conexión, sensor y velocidad
 const nuevoRobot = (id, nombre, colorLuz) => ({ id, nombre, colorLuz, car: null, disp: null, puertos: { A: 0x00, B: 0x01, luz: 0x32 }, motores: [],
-  ocupado: false, pendiente: null, sensor: null, distancia: null, obstaculo: false, objetivo: [0, 0], actual: [0, 0], enviado: '', bat: null });
+  ocupado: false, pendiente: null, sensor: null, gris: null, distancia: null, obstaculo: false, objetivo: [0, 0], actual: [0, 0], enviado: '', bat: null });
 const R = { max: nuevoRobot('max', 'Max', 6), choco: nuevoRobot('choco', 'Chocolatito', 8) };
 const TODOS = [R.max, R.choco];
 let manda = 'max', ultimo = '';
@@ -213,7 +220,8 @@ const SONIDOS = {
   conectado: () => { tono(400, 0, .1); tono(600, .1, .1); tono(900, .2, .1); tono(1300, .3, .25, 'triangle'); },
   desconectado: () => { tono(900, 0, .15, 'triangle', .15, 300); },
   obstaculo: () => { tono(1500, 0, .07); tono(1500, .1, .07); tono(1500, .2, .07); },
-  turbo: () => { tono(200, 0, .5, 'sawtooth', .12, 1600); }
+  turbo: () => { tono(200, 0, .5, 'sawtooth', .12, 1600); },
+  disparo: () => { tono(1800, 0, .25, 'square', .14, 120); tono(90, .05, .3, 'sawtooth', .12, 40); }
 };
 let sonar = n => {
   if (mudo || !SONIDOS[n]) return;
@@ -266,7 +274,9 @@ const alNotificar = r => ev => {
     }
     if (tipo === TIPO_LUZ) { r.puertos.luz = puerto; luz(r, r.colorLuz); }
     if (tipo === TIPO_SENSOR) activarSensor(r, puerto);
+    if (tipo === TIPO_MOTOR_GRIS) r.gris = puerto;
   }
+  if (v[2] === 0x04 && v[4] === 0x00 && v[3] === r.gris) r.gris = null;
   if (v[2] === 0x04 && v[4] === 0x00 && v[3] === r.sensor) {   // sensor desenchufado
     r.sensor = null; r.distancia = null; revisarObstaculo(r);
   }
@@ -310,7 +320,7 @@ const pintaBoton = r => {
 
 const desconectado = r => () => {
   r.objetivo = [0, 0]; r.actual = [0, 0]; r.enviado = '0,0';
-  r.car = null; r.motores = []; r.sensor = null; r.distancia = null; r.obstaculo = false; r.bat = null; r.ocupado = false;
+  r.car = null; r.motores = []; r.sensor = null; r.gris = null; r.distancia = null; r.obstaculo = false; r.bat = null; r.ocupado = false;
   pintaSensor(); pintaBat(); pintaBoton(r);
   sonar('desconectado');
   estado(r.nombre + ' se ha desconectado. Pulsa su botón verde y vuelve a conectar.', true);
@@ -348,6 +358,36 @@ const conectar = async r => {
   }
 };
 TODOS.forEach(r => $('con-' + r.id).addEventListener('click', () => conectar(r)));
+
+// --- Disparo: el motor gris gira unos grados y se frena ---
+const int32 = n => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >> 24) & 0xff];
+let recargando = false;
+[['giroDisparo', '°', 'max_giro'], ['fuerzaDisparo', '%', 'max_fuerza']].forEach(([id, u, k]) => {
+  try { const g = localStorage.getItem(k); if (g) $(id).value = g; } catch (e) {}
+  const pinta = () => { $(id + 'v').textContent = $(id).value + u; };
+  pinta();
+  $(id).addEventListener('input', () => { pinta(); try { localStorage.setItem(k, $(id).value); } catch (e) {} });
+});
+try { $('invDisparo').checked = localStorage.getItem('max_invDisparo') === '1'; } catch (e) {}
+$('invDisparo').addEventListener('change', () => { try { localStorage.setItem('max_invDisparo', $('invDisparo').checked ? '1' : '0'); } catch (e) {} });
+const disparar = async () => {
+  if (recargando) return;
+  const con = elegidos().filter(r => r.car);
+  if (!con.length) { estado('Conecta primero el robot que dispara.', true); return; }
+  const listos = con.filter(r => r.gris !== null);
+  if (!listos.length) { estado('No encuentro el motor gris en ' + con.map(r => r.nombre).join(' ni en ') + '. Enchúfalo en uno de los huecos del final del bloque blanco y vuelve a conectar.', true); return; }
+  recargando = true; ['disparar', 'dispararCara'].forEach(id => $(id).disabled = true);
+  const grados = +$('giroDisparo').value, f = +$('fuerzaDisparo').value * ($('invDisparo').checked ? -1 : 1);
+  sonar('disparo'); expresion('enfadado', 900);
+  for (const r of listos) {
+    try { await escribir(r, [0x81, r.gris, 0x11, 0x0B, ...int32(grados), f & 0xff, 100, 127, 0x00]); } catch (e) {}   // girar X grados y frenar
+    luz(r, 9); setTimeout(() => luz(r, r.colorLuz), 600);
+  }
+  estado('¡Pium! ' + listos.map(r => r.nombre).join(' y ') + (listos.length > 1 ? ' han disparado.' : ' ha disparado.'));
+  setTimeout(() => { recargando = false; ['disparar', 'dispararCara'].forEach(id => $(id).disabled = false); }, 900 + grados * 2);
+};
+$('disparar').addEventListener('click', disparar);
+$('dispararCara').addEventListener('click', ev => { ev.stopPropagation(); disparar(); });
 
 // ¿A quién mandamos?
 const elegir = id => {
@@ -608,6 +648,7 @@ const ORDENES = [
   [/\b(sorprendido|sorpresa)\b/, () => expresion('sorprendido')],
   [/\b(dormir|duermete|duerme|a la cama)\b/, () => { decir('Que descanséis'); setTimeout(() => expresion('dormido'), 1500); }],
   [/\b(despierta|despiertate|arriba)\b/, () => { expresion('contento'); despierta(); decir('¡Ya estoy aquí!'); }],
+  [/\b(dispara|disparar|fuego|lanza|pium)\b/, () => disparar()],
   [/\b(sirena|alarma)\b/, () => sonar('sirena')],
   [/\b(gracias)\b/, () => { expresion('contento', 1500); decir('¡De nada!'); }]
 ];
