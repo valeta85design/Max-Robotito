@@ -15,8 +15,14 @@ header{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap
 h1{font-size:22px;margin:0;flex:1}
 button{font:inherit;color:inherit;border:0;border-radius:14px;padding:12px 18px;min-height:48px;cursor:pointer}
 button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-#conectar{background:var(--acc);color:#1a1205;font-weight:700}
-#conectar.on{background:var(--ok);color:#06210f}
+.conexiones{display:flex;gap:8px;padding:0 14px 8px;flex-wrap:wrap}
+.con{flex:1;background:var(--acc);color:#1a1205;font-weight:700}
+.con.choco{background:#c8814a}
+.con.on{background:var(--ok);color:#06210f}
+.selector{display:flex;gap:6px;align-items:center;padding:0 14px 8px;flex-wrap:wrap}
+.selector button{background:var(--panel);padding:8px 12px;min-height:44px}
+.selector button.sel{background:var(--ink);color:var(--bg);font-weight:700}
+.selector button:disabled{opacity:.4}
 #estado{color:var(--dim);font-size:14px;padding:0 14px}
 #estado.err{color:#ff6b61}
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:8px 14px;align-items:center}
@@ -55,8 +61,10 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 @keyframes latido{50%{box-shadow:0 0 0 8px #2fbf7133}}
 #subtitulo{position:absolute;left:0;right:0;bottom:70px;text-align:center;color:#fff;font-size:20px;padding:0 20px;text-shadow:0 2px 6px #000;pointer-events:none;transition:opacity .4s}
 #ayudaVoz{margin:0 14px 10px;color:var(--dim);font-size:14px}
-#cara{position:fixed;inset:0;background:#05070a;display:none;z-index:10;touch-action:manipulation}
+#cara{--cara:#3be07a;position:fixed;inset:0;background:#05070a;display:none;z-index:10;touch-action:manipulation}
 #cara.on{display:block}
+#cara.choco{--cara:#d08a52}
+#nombreCara{position:absolute;left:14px;top:12px;color:#fff8;font-size:18px;font-weight:700}
 #cara svg{position:absolute;inset:0;width:100%;height:100%}
 #cara .ojo,#cara .parpado,#cara .ceja,#cara #mirada,#cara #mejillas,#cara #zzz{transform-box:fill-box;transform-origin:center;transition:transform .25s ease,opacity .3s}
 #cara #mirada{transform-box:view-box;transform-origin:200px 110px}
@@ -75,13 +83,22 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 </head>
 <body>
 <header>
-  <h1>Mando de Max</h1>
+  <h1>Max y Chocolatito</h1>
   <span id="bat"></span>
   <button id="voz" type="button">🎤 Voz</button>
   <button id="verCara" type="button">😊 Cara</button>
-  <button id="conectar" type="button">Conectar con Max</button>
 </header>
-<div id="estado">Apaga la app de LEGO, enciende el bloque blanco (botón verde) y pulsa «Conectar con Max».</div>
+<div class="conexiones">
+  <button id="con-max" class="con" type="button">Conectar con Max</button>
+  <button id="con-choco" class="con choco" type="button">Conectar con Chocolatito</button>
+</div>
+<div class="selector" role="group" aria-label="¿A quién mandas?">
+  <span class="lbl">Mandar a:</span>
+  <button type="button" data-r="max" class="sel">🤖 Max</button>
+  <button type="button" data-r="choco">🍫 Chocolatito</button>
+  <button type="button" data-r="ambos">👯 Los dos</button>
+</div>
+<div id="estado">Cierra la app de LEGO. Enciende SOLO el robot que vas a conectar (botón verde) y pulsa su botón de conectar.</div>
 <div id="aviso"></div>
 <div id="sensor">Sensor de distancia: <span id="distt">—</span><span id="dist"><span id="distb"></span></span></div>
 <main>
@@ -102,7 +119,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
     </div>
   </section>
 </main>
-<div id="ayudaVoz">Con 🎤 Voz puedes decir: «adelante», «atrás», «izquierda», «derecha», «para», «da una vuelta», «baila», «más rápido», «más despacio», «hola», «ponte contento / triste / enfadado», «a dormir», «despierta».</div>
+<div id="ayudaVoz">Con 🎤 Voz di el nombre para elegir robot («Chocolatito, baila», «Max, adelante», «los dos, adelante»). Órdenes: «adelante», «atrás», «izquierda», «derecha», «para», «da una vuelta», «baila», «más rápido», «más despacio», «hola», «ponte contento / triste / enfadado», «a dormir», «despierta».</div>
 <div class="sonidos">
   <button type="button" data-s="hola">👋 Hola</button>
   <button type="button" data-s="bip">🤖 Bip-bup</button>
@@ -114,16 +131,17 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
 <div id="cara" aria-label="Cara de Max">
   <svg viewBox="0 0 400 220" preserveAspectRatio="xMidYMid meet">
     <g id="mirada">
-      <path class="ceja" id="cejaI" d="M88 38 Q130 26 172 38" stroke="#3be07a" stroke-width="9" stroke-linecap="round" fill="none"/>
-      <path class="ceja" id="cejaD" d="M228 38 Q270 26 312 38" stroke="#3be07a" stroke-width="9" stroke-linecap="round" fill="none"/>
-      <g class="ojo" id="ojoI"><g class="parpado"><rect x="88" y="58" width="84" height="84" rx="34" fill="#3be07a"/><circle cx="150" cy="80" r="11" fill="#fff" opacity=".85"/><circle cx="135" cy="96" r="5" fill="#fff" opacity=".6"/></g></g>
-      <g class="ojo" id="ojoD"><g class="parpado"><rect x="228" y="58" width="84" height="84" rx="34" fill="#3be07a"/><circle cx="290" cy="80" r="11" fill="#fff" opacity=".85"/><circle cx="275" cy="96" r="5" fill="#fff" opacity=".6"/></g></g>
+      <path class="ceja" id="cejaI" d="M88 38 Q130 26 172 38" style="stroke:var(--cara)" stroke-width="9" stroke-linecap="round" fill="none"/>
+      <path class="ceja" id="cejaD" d="M228 38 Q270 26 312 38" style="stroke:var(--cara)" stroke-width="9" stroke-linecap="round" fill="none"/>
+      <g class="ojo" id="ojoI"><g class="parpado"><rect x="88" y="58" width="84" height="84" rx="34" style="fill:var(--cara)"/><circle cx="150" cy="80" r="11" fill="#fff" opacity=".85"/><circle cx="135" cy="96" r="5" fill="#fff" opacity=".6"/></g></g>
+      <g class="ojo" id="ojoD"><g class="parpado"><rect x="228" y="58" width="84" height="84" rx="34" style="fill:var(--cara)"/><circle cx="290" cy="80" r="11" fill="#fff" opacity=".85"/><circle cx="275" cy="96" r="5" fill="#fff" opacity=".6"/></g></g>
       <g id="mejillas" opacity="0"><ellipse cx="96" cy="160" rx="20" ry="11" fill="#ff5d73" opacity=".55"/><ellipse cx="304" cy="160" rx="20" ry="11" fill="#ff5d73" opacity=".55"/></g>
     </g>
-    <path id="boca" d="M170 170 Q200 196 230 170" stroke="#3be07a" stroke-width="9" stroke-linecap="round" fill="#3be07a22"/>
+    <path id="boca" d="M170 170 Q200 196 230 170" stroke-width="9" stroke-linecap="round" style="fill:var(--cara);fill-opacity:.13;stroke:var(--cara)"/>
     <g id="zzz" opacity="0" fill="#9aa4ad" font-family="system-ui,sans-serif" font-weight="700"><text x="320" y="60" font-size="22">z</text><text x="335" y="42" font-size="28">z</text><text x="352" y="22" font-size="34">Z</text></g>
   </svg>
   <div id="subtitulo"></div>
+  <div id="nombreCara">Max</div>
   <div class="ui arriba"><button type="button" id="vozCara">🎤 Voz</button><button type="button" id="pantallaCompleta">⛶ Pantalla completa</button><button type="button" id="volverMando">🎮 Mando</button></div>
   <div class="ui abajo">
     <button type="button" data-e="contento">😄</button><button type="button" data-e="normal">🙂</button><button type="button" data-e="triste">😢</button>
@@ -149,18 +167,21 @@ const TIPO_MOTOR_INTERNO = 0x27, TIPO_LUZ = 0x17, TIPO_SENSOR = 0x25;
 const $ = id => document.getElementById(id);
 const estado = (t, err) => { $('estado').textContent = t; $('estado').className = err ? 'err' : ''; };
 
-let car = null, disp = null;
-let puertos = { A: 0x00, B: 0x01, luz: 0x32 };
-let motoresVistos = [];
-let ocupado = false, pendiente = null, ultimo = '';
-let puertoSensor = null, distancia = null, obstaculo = false;
+// Cada robot guarda su propia conexión, sensor y velocidad
+const nuevoRobot = (id, nombre, colorLuz) => ({ id, nombre, colorLuz, car: null, disp: null, puertos: { A: 0x00, B: 0x01, luz: 0x32 }, motores: [],
+  ocupado: false, pendiente: null, sensor: null, distancia: null, obstaculo: false, objetivo: [0, 0], actual: [0, 0], enviado: '', bat: null });
+const R = { max: nuevoRobot('max', 'Max', 6), choco: nuevoRobot('choco', 'Chocolatito', 8) };
+const TODOS = [R.max, R.choco];
+let manda = 'max', ultimo = '';
+const elegidos = () => manda === 'ambos' ? TODOS : [R[manda]];
+const algunoConectado = () => TODOS.some(r => r.car);
 
 // ajustes guardados
 const aj = ['invIzq', 'invDer', 'cambiar', 'frenoAuto'];
 try { aj.forEach(k => { const g = localStorage.getItem('max_' + k); if (g !== null) $(k).checked = g === '1'; }); const u = localStorage.getItem('max_umbral'); if (u) $('umbral').value = u; } catch (e) {}
 $('umbralv').textContent = $('umbral').value;
-$('umbral').addEventListener('input', () => { $('umbralv').textContent = $('umbral').value; try { localStorage.setItem('max_umbral', $('umbral').value); } catch (e) {} revisarObstaculo(); });
-aj.forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('max_' + k, $(k).checked ? '1' : '0'); } catch (e) {} if (k === 'frenoAuto') revisarObstaculo(); enviarActual(true); }));
+$('umbral').addEventListener('input', () => { $('umbralv').textContent = $('umbral').value; try { localStorage.setItem('max_umbral', $('umbral').value); } catch (e) {} revisarTodos(); });
+aj.forEach(k => $(k).addEventListener('change', () => { try { localStorage.setItem('max_' + k, $(k).checked ? '1' : '0'); } catch (e) {} if (k === 'frenoAuto') revisarTodos(); enviarActual(true); }));
 const ponVel = v => {
   $('vel').value = v; $('velv').textContent = v + '%';
   document.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('sel', +b.dataset.v === +v));
@@ -204,125 +225,154 @@ $('mute').addEventListener('click', () => { mudo = !mudo; try { localStorage.set
 if (!navigator.bluetooth) {
   $('aviso').style.display = 'block';
   $('aviso').textContent = 'Este navegador no puede usar Bluetooth. Abre esta página en Chrome, en el móvil Android, y asegúrate de que la dirección empieza por https://';
-  $('conectar').disabled = true;
+  document.querySelectorAll('.con').forEach(b => b.disabled = true);
 }
 
-const escribir = async bytes => {
+const escribir = async (r, bytes) => {
   const datos = new Uint8Array([bytes.length + 2, 0x00, ...bytes]);
-  if (car.writeValueWithoutResponse) await car.writeValueWithoutResponse(datos);
-  else await car.writeValue(datos);
+  if (r.car.writeValueWithoutResponse) await r.car.writeValueWithoutResponse(datos);
+  else await r.car.writeValue(datos);
 };
 
 // Potencia directa a un puerto: -100..100 (127 = frenar)
 const potencia = (puerto, p) => [0x81, puerto, 0x11, 0x51, 0x00, p & 0xff];
 
-// Cola: solo se envía la orden más reciente, sin pisar la anterior
-const mandar = async (izq, der) => {
-  pendiente = [izq, der];
-  if (ocupado || !car) return;
-  ocupado = true;
+// Cola por robot: solo se envía la orden más reciente, sin pisar la anterior
+const mandar = async (r, izq, der) => {
+  r.pendiente = [izq, der];
+  if (r.ocupado || !r.car) return;
+  r.ocupado = true;
   try {
-    while (pendiente) {
-      const [a, b] = pendiente; pendiente = null;
-      await escribir(potencia(puertos.A, a));
-      await escribir(potencia(puertos.B, b));
+    while (r.pendiente && r.car) {
+      const [a, b] = r.pendiente; r.pendiente = null;
+      await escribir(r, potencia(r.puertos.A, a));
+      await escribir(r, potencia(r.puertos.B, b));
     }
-  } catch (e) { estado('Error al enviar: ' + e.message, true); }
-  ocupado = false;
+  } catch (e) { estado(r.nombre + ': error al enviar (' + e.message + ')', true); }
+  r.ocupado = false;
 };
 
-const luz = async color => { if (car) { try { await escribir([0x81, puertos.luz, 0x11, 0x51, 0x00, color]); } catch (e) {} } };
+const luz = async (r, color) => { if (r.car) { try { await escribir(r, [0x81, r.puertos.luz, 0x11, 0x51, 0x00, color]); } catch (e) {} } };
 
-const alNotificar = ev => {
+const pintaBat = () => { $('bat').textContent = TODOS.filter(r => r.car && r.bat !== null).map(r => r.nombre + ' ' + r.bat + '%').join(' · '); };
+
+const alNotificar = r => ev => {
   const v = new Uint8Array(ev.target.value.buffer);
   if (v[2] === 0x04 && v[4] === 0x01) {          // dispositivo conectado a un puerto
     const puerto = v[3], tipo = v[5] | (v[6] << 8);
-    if (tipo === TIPO_MOTOR_INTERNO && !motoresVistos.includes(puerto)) {
-      motoresVistos.push(puerto); motoresVistos.sort((x, y) => x - y);
-      puertos.A = motoresVistos[0]; if (motoresVistos[1] !== undefined) puertos.B = motoresVistos[1];
+    if (tipo === TIPO_MOTOR_INTERNO && !r.motores.includes(puerto)) {
+      r.motores.push(puerto); r.motores.sort((x, y) => x - y);
+      r.puertos.A = r.motores[0]; if (r.motores[1] !== undefined) r.puertos.B = r.motores[1];
     }
-    if (tipo === TIPO_LUZ) { puertos.luz = puerto; luz(6); }
-    if (tipo === TIPO_SENSOR) activarSensor(puerto);
+    if (tipo === TIPO_LUZ) { r.puertos.luz = puerto; luz(r, r.colorLuz); }
+    if (tipo === TIPO_SENSOR) activarSensor(r, puerto);
   }
-  if (v[2] === 0x04 && v[4] === 0x00 && v[3] === puertoSensor) {   // sensor desenchufado
-    puertoSensor = null; distancia = null; $('sensor').style.display = 'none'; revisarObstaculo();
+  if (v[2] === 0x04 && v[4] === 0x00 && v[3] === r.sensor) {   // sensor desenchufado
+    r.sensor = null; r.distancia = null; revisarObstaculo(r);
   }
-  if (v[2] === 0x45 && v[3] === puertoSensor && v.length >= 5) {   // nueva distancia (0 = pegado, 10 = lejos)
-    distancia = v[4];
-    pintaSensor(); revisarObstaculo();
+  if (v[2] === 0x45 && v[3] === r.sensor && v.length >= 5) {   // nueva distancia (0 = pegado, 10 = lejos)
+    r.distancia = v[4]; revisarObstaculo(r);
   }
-  if (v[2] === 0x01 && v[3] === 0x06 && v[4] === 0x06) $('bat').textContent = 'Pilas: ' + v[5] + '%';
+  if (v[2] === 0x01 && v[3] === 0x06 && v[4] === 0x06) { r.bat = v[5]; pintaBat(); }
 };
 
-const activarSensor = async puerto => {
-  puertoSensor = puerto;
-  $('sensor').style.display = 'block';
-  try { await escribir([0x41, puerto, 0x01, 0x01, 0x00, 0x00, 0x00, 0x01]); } catch (e) {}   // modo distancia, avisar en cada cambio
+const activarSensor = async (r, puerto) => {
+  r.sensor = puerto; pintaSensor();
+  try { await escribir(r, [0x41, puerto, 0x01, 0x01, 0x00, 0x00, 0x00, 0x01]); } catch (e) {}   // modo distancia, avisar en cada cambio
 };
 const pintaSensor = () => {
-  if (distancia === null) { $('distt').textContent = '—'; return; }
-  const d = Math.min(distancia, 10);
-  $('distt').textContent = d >= 10 ? 'nada delante' : (obstaculo ? '¡OBSTÁCULO!' : 'algo a ' + d + ' de 10');
+  const con = TODOS.filter(r => r.car && r.sensor !== null);
+  $('sensor').style.display = con.length ? 'block' : 'none';
+  $('sensor').classList.toggle('cerca', con.some(r => r.obstaculo));
+  if (!con.length) return;
+  const txt = r => r.distancia === null ? '—' : r.distancia >= 10 ? 'nada delante' : (r.obstaculo ? '¡OBSTÁCULO!' : 'algo a ' + r.distancia + ' de 10');
+  $('distt').textContent = con.map(r => (con.length > 1 || TODOS.filter(x => x.car).length > 1 ? r.nombre + ': ' : '') + txt(r)).join(' · ');
+  const d = Math.min(...con.map(r => r.distancia === null ? 10 : Math.min(r.distancia, 10)));
   $('distb').style.width = (d * 10) + '%';
   $('distb').style.background = d <= +$('umbral').value ? 'var(--bad)' : d <= 6 ? 'var(--acc)' : 'var(--ok)';
 };
-const revisarObstaculo = () => {
-  const antes = obstaculo;
-  obstaculo = $('frenoAuto').checked && distancia !== null && distancia <= +$('umbral').value;
-  $('sensor').classList.toggle('cerca', obstaculo);
+const revisarObstaculo = r => {
+  const antes = r.obstaculo;
+  r.obstaculo = $('frenoAuto').checked && r.distancia !== null && r.distancia <= +$('umbral').value;
   pintaSensor();
-  if (obstaculo !== antes) {
-    if (obstaculo) { sonar('obstaculo'); luz(9); } else luz(6);
+  if (r.obstaculo !== antes) {
+    if (r.obstaculo) { sonar('obstaculo'); luz(r, 9); } else luz(r, r.colorLuz);
     enviarActual(true);
   }
 };
+const revisarTodos = () => TODOS.forEach(revisarObstaculo);
 
-const desconectado = () => {
-  objetivo = [0, 0]; actualV = [0, 0]; enviado = '0,0';
-  car = null; motoresVistos = []; puertoSensor = null; distancia = null; obstaculo = false;
-  $('sensor').style.display = 'none'; $('sensor').classList.remove('cerca');
-  sonar('desconectado');
-  $('conectar').textContent = 'Conectar con Max'; $('conectar').classList.remove('on');
-  $('bat').textContent = '';
-  estado('Max se ha desconectado. Pulsa el botón verde del bloque y vuelve a conectar.', true);
+const pintaBoton = r => {
+  const b = $('con-' + r.id);
+  b.textContent = r.car ? '✅ ' + r.nombre + ' (desconectar)' : 'Conectar con ' + r.nombre;
+  b.classList.toggle('on', !!r.car);
 };
 
-$('conectar').addEventListener('click', async () => {
-  if (car && disp) { pararYa(); await mandar(0, 0); disp.gatt.disconnect(); return; }
+const desconectado = r => () => {
+  r.objetivo = [0, 0]; r.actual = [0, 0]; r.enviado = '0,0';
+  r.car = null; r.motores = []; r.sensor = null; r.distancia = null; r.obstaculo = false; r.bat = null; r.ocupado = false;
+  pintaSensor(); pintaBat(); pintaBoton(r);
+  sonar('desconectado');
+  estado(r.nombre + ' se ha desconectado. Pulsa su botón verde y vuelve a conectar.', true);
+};
+
+// cambia el nombre que anuncia el bloque, para distinguirlos en la lista de Bluetooth
+const ponerNombre = async r => { try { await escribir(r, [0x01, 0x01, 0x01, ...[...r.nombre].map(c => c.charCodeAt(0))]); } catch (e) {} };
+
+const conectar = async r => {
+  if (r.car && r.disp) { pararYa(r); await mandar(r, 0, 0); r.disp.gatt.disconnect(); return; }
   try {
     sonar('bip');
-    estado('Buscando a Max… elige «LEGO Move Hub» en la lista.');
-    disp = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICIO] }], optionalServices: [SERVICIO] });
-    disp.addEventListener('gattserverdisconnected', desconectado);
-    estado('Conectando…');
-    const srv = await (await disp.gatt.connect()).getPrimaryService(SERVICIO);
-    car = await srv.getCharacteristic(CARACT);
-    car.addEventListener('characteristicvaluechanged', alNotificar);
-    await car.startNotifications();
-    await escribir([0x01, 0x06, 0x02]);            // pedir batería
-    await escribir([0x01, 0x06, 0x05]);            // y avisar si cambia
-    $('conectar').textContent = 'Desconectar'; $('conectar').classList.add('on');
-    estado('¡Conectado! Arrastra la bola o usa las flechas.');
+    estado('Buscando a ' + r.nombre + '… elige «' + r.nombre + '» o «LEGO Move Hub» en la lista.');
+    r.disp = await navigator.bluetooth.requestDevice({ filters: [{ name: r.nombre }, { namePrefix: 'LEGO Move Hub' }], optionalServices: [SERVICIO] });
+    const otro = TODOS.find(x => x !== r && x.disp && x.disp.id === r.disp.id && x.car);
+    if (otro) { estado('Ese bloque ya está conectado como ' + otro.nombre + '. Enciende el otro robot.', true); r.disp = null; return; }
+    r.disp.addEventListener('gattserverdisconnected', desconectado(r));
+    estado('Conectando con ' + r.nombre + '…');
+    const srv = await (await r.disp.gatt.connect()).getPrimaryService(SERVICIO);
+    r.car = await srv.getCharacteristic(CARACT);
+    r.car.addEventListener('characteristicvaluechanged', alNotificar(r));
+    await r.car.startNotifications();
+    await escribir(r, [0x01, 0x06, 0x02]);            // pedir batería
+    await escribir(r, [0x01, 0x06, 0x05]);            // y avisar si cambia
+    if (r.disp.name !== r.nombre) ponerNombre(r);
+    pintaBoton(r);
+    elegir(TODOS.every(x => x.car) ? manda : r.id);
+    estado('¡' + r.nombre + ' conectado! Arrastra la bola o usa las flechas.');
     sonar('conectado');
-    setTimeout(() => luz(6), 600);                 // luz verde
+    setTimeout(() => luz(r, r.colorLuz), 600);       // Max verde, Chocolatito naranja
   } catch (e) {
-    car = null;
+    r.car = null; pintaBoton(r);
     if (e.name === 'NotFoundError') estado('No se eligió ningún robot. Enciende el bloque (luz parpadeando) y vuelve a probar.', true);
-    else estado('No se pudo conectar: ' + e.message + '. Cierra la app de LEGO y vuelve a probar.', true);
+    else estado('No se pudo conectar con ' + r.nombre + ': ' + e.message + '. Cierra la app de LEGO y vuelve a probar.', true);
   }
-});
+};
+TODOS.forEach(r => $('con-' + r.id).addEventListener('click', () => conectar(r)));
+
+// ¿A quién mandamos?
+const elegir = id => {
+  manda = id;
+  document.querySelectorAll('[data-r]').forEach(b => b.classList.toggle('sel', b.dataset.r === id));
+  cara.classList.toggle('choco', id === 'choco');
+  $('nombreCara').textContent = id === 'ambos' ? 'Max y Chocolatito' : R[id].nombre;
+  enviarActual(true);
+};
+document.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => { elegir(b.dataset.r); sonar('bip'); }));
 
 // --- De dirección a orugas ---
 // y: delante(+)/atrás(-), x: derecha(+)/izquierda(-), de -1 a 1
 let joyX = 0, joyY = 0, flecha = null, vozMov = null;
 const lim = n => Math.max(-100, Math.min(100, Math.round(n)));
 
-const calcular = () => {
+const direccion = () => {
   let x = joyX, y = joyY;
   if (!flecha && !x && !y && vozMov) ({ x, y } = vozMov);
   if (flecha) ({ x, y } = { delante: { x: 0, y: 1 }, atras: { x: 0, y: -1 }, izq: { x: -0.7, y: 0 }, der: { x: 0.7, y: 0 } }[flecha]);
   if (x || y) { mirar(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, -y * .6))); despierta(); }
-  if (obstaculo && y > 0) y = 0;          // con obstáculo delante no avanza, pero puede girar y retroceder
+  return { x, y };
+};
+const orugas = (r, x, y) => {
+  if (r.obstaculo && y > 0) y = 0;          // con obstáculo delante no avanza, pero puede girar y retroceder
   const v = +$('vel').value;
   let izq = lim((y + x) * v), der = lim((y - x) * v);
   if (Math.abs(izq) < 8) izq = 0;
@@ -334,37 +384,43 @@ const calcular = () => {
 };
 
 // --- Aceleración y frenado suaves (para que no se caiga el móvil) ---
-// pasos por tic de 40 ms: [acelerar, frenar]. 0 = sin suavizar
 const SUAVIDAD = [{ n: 'Brusco', a: 200, f: 200 }, { n: 'Normal', a: 6, f: 8 }, { n: 'Suave', a: 4, f: 4 }, { n: 'Muy suave', a: 3, f: 2.5 }];
-let objetivo = [0, 0], actualV = [0, 0], enviado = '', frenoRapido = false;
+let frenoRapido = false;
 try { const g = localStorage.getItem('max_suave'); if (g !== null) $('suave').value = g; } catch (e) {}
 const pintaSuave = () => { $('suavev').textContent = SUAVIDAD[+$('suave').value].n; };
 pintaSuave();
 $('suave').addEventListener('input', () => { pintaSuave(); try { localStorage.setItem('max_suave', $('suave').value); } catch (e) {} });
-const acercar = (v, o) => {
+const acercar = (v, o, r) => {
   const s = SUAVIDAD[+$('suave').value];
   const frenando = Math.abs(o) < Math.abs(v) || Math.sign(o) !== Math.sign(v);   // bajar velocidad o cambiar de sentido
   let paso = frenando ? s.f : s.a;
-  if (frenando && (frenoRapido || obstaculo)) paso *= 3;                         // PARAR u obstáculo: más rápido, pero sin golpe
+  if (frenando && (frenoRapido || r.obstaculo)) paso *= 3;                       // PARAR u obstáculo: más rápido, pero sin golpe
   return Math.abs(o - v) <= paso ? o : v + Math.sign(o - v) * paso;
 };
 setInterval(() => {
-  actualV = [acercar(actualV[0], objetivo[0]), acercar(actualV[1], objetivo[1])];
-  if (frenoRapido && !actualV[0] && !actualV[1]) frenoRapido = false;
-  const a = Math.round(actualV[0]), b = Math.round(actualV[1]);
-  const clave = a + ',' + b;
-  if (clave === enviado) return;
-  enviado = clave;
-  mandar(a, b);
+  let quietos = true;
+  TODOS.forEach(r => {
+    r.actual = [acercar(r.actual[0], r.objetivo[0], r), acercar(r.actual[1], r.objetivo[1], r)];
+    if (r.actual[0] || r.actual[1]) quietos = false;
+    const a = Math.round(r.actual[0]), b = Math.round(r.actual[1]);
+    const clave = a + ',' + b;
+    if (clave === r.enviado || !r.car) return;
+    r.enviado = clave;
+    mandar(r, a, b);
+  });
+  if (frenoRapido && quietos) frenoRapido = false;
 }, 40);
 const enviarActual = forzar => {
-  const [a, b] = calcular();
-  ultimo = a + ',' + b;
-  objetivo = [a, b];
-  if (forzar) enviado = '';
+  const { x, y } = direccion();
+  const lista = elegidos();
+  TODOS.forEach(r => {
+    r.objetivo = lista.includes(r) ? orugas(r, x, y) : [0, 0];   // el que no está elegido se para suave
+    if (forzar) r.enviado = '';
+  });
+  ultimo = x + ',' + y;
 };
 // parada inmediata (solo para emergencias: página oculta, desconectar)
-const pararYa = () => { objetivo = [0, 0]; actualV = [0, 0]; enviado = '0,0'; mandar(0, 0); };
+const pararYa = (r) => { (r ? [r] : TODOS).forEach(r => { r.objetivo = [0, 0]; r.actual = [0, 0]; r.enviado = '0,0'; mandar(r, 0, 0); }); };
 
 // Joystick
 const joy = $('joy'), bola = $('bola');
@@ -544,8 +600,8 @@ const ORDENES = [
   [/\b(mas rapido|corre|turbo|rapido)\b/, () => { ponVel(100); sonar('turbo'); decir('¡A toda velocidad!'); }],
   [/\b(mas despacio|despacio|lento|tranquilo)\b/, () => { ponVel(30); decir('Vale, sin prisa'); }],
   [/\b(para|parate|stop|quieto|alto|frena|basta)\b/, () => { pararTodo(); expresion('normal', 1000); }],
-  [/\b(hola|saluda|buenos dias|buenas)\b/, () => { expresion('contento', 2000); decir('¡Encantado! Soy Max'); }],
-  [/\b(como te llamas|quien eres)\b/, () => decir('Me llamo Max, soy vuestro robot')],
+  [/\b(hola|saluda|buenos dias|buenas)\b/, () => { expresion('contento', 2000); decir(manda === 'ambos' ? '¡Encantados! Somos Max y Chocolatito' : '¡Encantado! Soy ' + R[manda].nombre); }],
+  [/\b(como te llamas|quien eres)\b/, () => decir(manda === 'ambos' ? 'Somos Max y Chocolatito' : 'Me llamo ' + R[manda].nombre + ', soy vuestro robot')],
   [/\b(contento|feliz|sonrie|alegre)\b/, () => { expresion('contento'); sonar('contento'); }],
   [/\b(triste)\b/, () => { expresion('triste'); sonar('triste'); }],
   [/\b(enfadado|enfadate|enojado)\b/, () => expresion('enfadado')],
@@ -560,7 +616,13 @@ const entender = texto => {
   subt('🎤 ' + texto);
   if (cara.classList.contains('on') === false) estado('He oído: «' + texto + '»');
   despierta();
+  let quien = null;
+  if (/\b(los dos|ambos|todos|juntos)\b/.test(t)) quien = 'ambos';
+  else if (/\b(chocolatito|chocolate|choco)\b/.test(t)) quien = 'choco';
+  else if (/\bmax\b/.test(t)) quien = 'max';
+  if (quien && quien !== manda) elegir(quien);
   for (const [re, accion] of ORDENES) if (re.test(t)) { sonarBase('bip'); accion(); return; }
+  if (quien) { sonarBase('bip'); expresion('contento', 1200); decir(quien === 'ambos' ? '¡Aquí estamos!' : '¡Dime!'); return; }
   expresion('sorprendido', 1200);
   subt('🎤 ' + texto + ' — no lo he entendido');
 };
@@ -597,7 +659,7 @@ const pararVoz = () => { escuchando = false; pintaVoz(); try { reco?.stop(); } c
 if (!Reco) $('ayudaVoz').textContent = 'El control por voz necesita Chrome en el móvil.';
 
 // Si se oculta la página, parar
-document.addEventListener('visibilitychange', () => { if (document.hidden && car) { pasos.forEach(clearTimeout); vozMov = null; flecha = null; joyX = joyY = 0; pararYa(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && algunoConectado()) { pasos.forEach(clearTimeout); vozMov = null; flecha = null; joyX = joyY = 0; pararYa(); } });
 }
 </script>
 </body>
