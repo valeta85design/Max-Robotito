@@ -32,7 +32,7 @@ main{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;padding:8px 
 #bola{width:38%;aspect-ratio:1;border-radius:50%;background:var(--acc);position:absolute;left:31%;top:31%;box-shadow:0 6px 18px #0008;transition:transform .12s}
 #joy.activo #bola{transition:none}
 .mandos{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:340px;margin:0 auto}
-.botones{display:flex;gap:10px;width:100%}
+.botones{display:flex;gap:10px;width:100%;touch-action:none;user-select:none}
 .botones button{flex:1;min-height:76px;font-size:20px;font-weight:700;border-radius:18px}
 .botones .fuego{background:var(--bad);color:#fff}
 .botones .fuego:disabled{opacity:.5}
@@ -111,7 +111,7 @@ details input{width:24px;height:24px;accent-color:var(--acc)}
   <button type="button" data-r="choco">🍫 Chocolatito</button>
   <button type="button" data-r="ambos">👯 Los dos</button>
 </div>
-<div id="version" style="padding:0 14px;color:var(--dim);font-size:12px">Max · versión 16</div>
+<div id="version" style="padding:0 14px;color:var(--dim);font-size:12px">Max · versión 17</div>
 <div id="estado">Cierra la app de LEGO. Enciende SOLO el robot que vas a conectar (botón verde) y pulsa su botón de conectar.</div>
 <div id="aviso"></div>
 <div id="inclin" class="inclin">Equilibrio: <span id="inclint">—</span></div>
@@ -452,7 +452,10 @@ const disparar = async () => {
   estado('¡Pium! ' + listos.map(r => r.nombre).join(' y ') + (listos.length > 1 ? ' han disparado.' : ' ha disparado.'));
   setTimeout(() => { recargando = false; ['disparar', 'dispararCara'].forEach(id => $(id).disabled = false); }, 900 + grados * 2);
 };
-$('disparar').addEventListener('click', disparar);
+// se dispara al tocar (sin esperar a soltar), aunque el otro dedo esté moviendo el joystick
+$('disparar').addEventListener('pointerdown', ev => { ev.preventDefault(); disparar(); });
+$('disparar').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); disparar(); } });
+$('disparar').addEventListener('contextmenu', ev => ev.preventDefault());
 $('dispararCara').addEventListener('click', ev => { ev.stopPropagation(); disparar(); });
 
 // --- Cámara de Max: un móvil (el del robot) envía su cámara y otro la ve ---
@@ -668,11 +671,11 @@ const soltar = ev => {
 joy.addEventListener('pointerup', soltar);
 joy.addEventListener('pointercancel', soltar);
 
-$('stop').addEventListener('click', () => { flecha = null; joyX = joyY = 0; vozMov = null; bola.style.transform = ''; frenoRapido = true; enviarActual(true); });
+$('stop').addEventListener('pointerdown', ev => { ev.preventDefault(); flecha = null; joyX = joyY = 0; vozMov = null; bola.style.transform = ''; frenoRapido = true; enviarActual(true); });
 
 // Teclado (para probar en el ordenador)
 const teclas = { ArrowUp: 'delante', ArrowDown: 'atras', ArrowLeft: 'izq', ArrowRight: 'der' };
-addEventListener('keydown', e => { if (teclas[e.key] && !e.repeat) { flecha = teclas[e.key]; enviarActual(true); } });
+addEventListener('keydown', e => { if (e.key === 'x' && !e.repeat) disparar(); if (teclas[e.key] && !e.repeat) { flecha = teclas[e.key]; enviarActual(true); } });
 addEventListener('keyup', e => { if (teclas[e.key] === flecha) { flecha = null; enviarActual(true); } });
 
 try { const v0 = localStorage.getItem('max_vel'); ponVel(v0 || 60); } catch (e) { ponVel(60); }
